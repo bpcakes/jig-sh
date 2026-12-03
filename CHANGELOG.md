@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- On macOS, `jig claude launch` and `jig claude homes --usage` can use a
+  home's saved `.credentials.json` when the Keychain is inaccessible. This
+  lets Jig recognize signed-in homes over SSH when the login Keychain is locked.
 - Generated coverage checks reject missing, incomplete, and invalid reports
   instead of manufacturing empty results or accepting nonnumeric percentages.
   Astro apps configured with a zero threshold explicitly skip coverage and
