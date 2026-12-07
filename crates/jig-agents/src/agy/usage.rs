@@ -17,6 +17,10 @@ pub(super) const SUBSCRIPTION: &str = "gemini";
 pub(super) struct Inspection(pub Vec<Home>);
 
 impl HomeInspection for Inspection {
+    fn error_blocks_handoff(&self) -> bool {
+        true
+    }
+
     fn inspect(
         &self,
         emit: &mut dyn FnMut(usize, Value) -> Result<(), String>,
@@ -24,11 +28,10 @@ impl HomeInspection for Inspection {
     ) -> Result<(), String> {
         let executable = Agy::METADATA.executable();
         if let Err(error) = version::check_usage(&executable, cancelled) {
-            if matches!(
-                error.downcast_ref::<OwnedProcessTreeError>(),
-                Some(OwnedProcessTreeError::Cleanup(_))
-            ) {
-                return Err(error.to_string());
+            if let Some(cleanup @ OwnedProcessTreeError::Cleanup(_)) =
+                error.downcast_ref::<OwnedProcessTreeError>()
+            {
+                return Err(format!("Could not retire the agy version probe: {cleanup}"));
             }
             for index in 0..self.0.len() {
                 if cancelled() {
@@ -69,7 +72,7 @@ fn inspect(home: &Home, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Value, 
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let output = match run_owned_process_tree_with_output_limits(
+    inspection_result(run_owned_process_tree_with_output_limits(
         &mut command,
         Duration::from_secs(8),
         ProcessOutputLimits {
@@ -77,7 +80,13 @@ fn inspect(home: &Home, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Value, 
             stderr: 4096,
         },
         cancelled,
-    ) {
+    ))
+}
+
+fn inspection_result(
+    result: Result<OwnedProcessTreeOutput, OwnedProcessTreeError>,
+) -> Result<Value, String> {
+    let output = match result {
         Ok(output) => output,
         Err(error @ OwnedProcessTreeError::Cleanup(_)) => return Err(error.to_string()),
         Err(error) => {
@@ -211,6 +220,15 @@ impl Bucket {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unconfirmed_cleanup_blocks_handoff_while_unavailable_quota_is_a_home_update() {
+        let cleanup = OwnedProcessTreeError::Cleanup(std::io::Error::other("example cleanup"));
+        assert!(Inspection(Vec::new()).error_blocks_handoff());
+        assert!(inspection_result(Err(cleanup)).is_err());
+        let update = inspection_result(Err(OwnedProcessTreeError::TimedOut)).unwrap();
+        assert!(update["inspection_error"].is_string());
+    }
 
     fn payload(rows: Value) -> Value {
         json!({"status":"SUCCESS","command":{"name":"usage","data":{

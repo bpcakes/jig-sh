@@ -16,6 +16,7 @@ mod resume;
 mod usage;
 mod version;
 
+pub use arguments::validate_resume_args;
 pub use home::Home;
 pub use resume::normalize_session_id;
 
@@ -88,7 +89,7 @@ impl AgentProvider for Agy {
     }
 
     fn prepare(&self, home: &Home, args: &[OsString]) -> Result<PreparedLaunch> {
-        arguments::validate(args)?;
+        arguments::validate(args, false)?;
         let mut command = home.command();
         command.args(args);
         let bin = command.get_program();

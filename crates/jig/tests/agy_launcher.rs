@@ -1,5 +1,7 @@
 #![cfg(unix)]
 
+#[path = "agy_launcher/native_arguments.rs"]
+mod native_arguments;
 #[path = "agy_launcher/profile_routing.rs"]
 mod profile_routing;
 mod support;
@@ -94,13 +96,13 @@ fn discovery_and_previews_resolve_real_names_paths_and_native_mode_without_spawn
 }
 
 #[test]
-fn resume_checks_only_local_database_filenames_and_requires_unique_coverage() {
+fn resume_checks_current_and_legacy_filenames_and_requires_unique_coverage() {
     let temp = support::tempdir().unwrap();
     let root = temp.path();
     let conversation = Path::new("antigravity-cli/conversations").join(format!("{SESSION}.db"));
     let file = root.join(".gemini-example").join(&conversation);
     fs::create_dir_all(file.parent().unwrap()).unwrap();
-    fs::write(&file, b"opaque fixture").unwrap();
+    fs::write(file.with_extension("pb"), b"legacy fixture").unwrap();
     let run = || {
         jig(root)
             .args([
@@ -123,11 +125,19 @@ fn resume_checks_only_local_database_filenames_and_requires_unique_coverage() {
             .as_array()
             .unwrap()
     );
+    fs::write(&file, b"current fixture").unwrap();
+    assert!(
+        run().status.success(),
+        "two formats in one home are one match"
+    );
     symlink(root.join("absent"), root.join(".gemini-absent")).unwrap();
     assert!(run().status.success());
     symlink(root.join(".gemini-loop"), root.join(".gemini-loop")).unwrap();
     assert!(String::from_utf8_lossy(&run().stdout).contains("incomplete"));
-    let second = root.join(".gemini").join(&conversation);
+    let second = root
+        .join(".gemini")
+        .join(&conversation)
+        .with_extension("pb");
     fs::create_dir_all(second.parent().unwrap()).unwrap();
     fs::write(second, b"copy").unwrap();
     assert!(String::from_utf8_lossy(&run().stdout).contains("multiple homes"));

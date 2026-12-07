@@ -51,6 +51,12 @@ pub enum InspectionMode {
 /// Emits normalized, secret-free reports keyed by original discovery index.
 /// Implementations must observe cancellation and retire their children before returning.
 pub trait HomeInspection: Send + Sync {
+    /// True if an error returned by the worker prevents safe handoff. Providers
+    /// with this contract report ordinary unavailable quota in per-home updates.
+    fn error_blocks_handoff(&self) -> bool {
+        false
+    }
+
     fn inspect(
         &self,
         emit: &mut dyn FnMut(usize, Value) -> Result<(), String>,

@@ -77,6 +77,7 @@ pub(super) fn run(command: AgyCommand, json: bool) -> Result<()> {
                 bail!("--json can be used with `jig agy resume` only when --dry-run is present");
             }
             let session = normalize_session_id(&session)?;
+            jig_agents::agy::validate_resume_args(&args)?;
             let home = match home {
                 Some(path) => Agy.resolve(&path)?,
                 None => {

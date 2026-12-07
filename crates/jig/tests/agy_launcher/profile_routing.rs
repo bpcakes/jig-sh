@@ -83,6 +83,47 @@ fn native_and_file_login_keep_separate_identities_at_the_same_directory() {
 }
 
 #[test]
+fn each_listed_path_selects_its_login_even_with_a_symlink_and_an_ambiguous_name() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    let default = root.join(".gemini");
+    let work = root.join(".config/agy-profiles/work");
+    fs::create_dir(&default).unwrap();
+    fs::create_dir(root.join(".gemini-work")).unwrap();
+    fs::create_dir_all(work.parent().unwrap()).unwrap();
+    symlink(&default, &work).unwrap();
+
+    let homes = report(jig(root).args(["homes", "--json"]).output().unwrap());
+    let rows = homes["homes"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    let listed = rows.iter().find(|r| r["name"] == "work").unwrap();
+    assert_eq!(Path::new(listed["path"].as_str().unwrap()), work);
+    for row in rows {
+        let path = row["path"].as_str().unwrap();
+        for args in [
+            vec!["launch", path],
+            vec!["resume", SESSION, "--home", path],
+        ] {
+            let launch = report(
+                jig(root)
+                    .args(args)
+                    .args(["--dry-run", "--json"])
+                    .output()
+                    .unwrap(),
+            );
+            assert_eq!(launch["home"], path);
+            assert_eq!(launch["default_config"], row["default_config"]);
+            if row["name"] == "work" {
+                assert_eq!(
+                    launch["args"][0],
+                    format!("--gemini_dir={}", default.canonicalize().unwrap().display())
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn names_that_match_native_aliases_round_trip_through_listing_launch_and_resume() {
     let temp = support::tempdir().unwrap();
     let root = temp.path();

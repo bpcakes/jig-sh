@@ -37,7 +37,7 @@ session-home lookup; like `homes_report`, it takes a cancellation callback, and
 the CLI owns the process-wide signal supervision around it. Other providers do
 not need a dummy implementation. Codex asks each home's app-server for the
 thread; Claude looks for the transcript file in each home's `projects`
-directory. Antigravity checks the local conversation database filename under its CLI state directory. All three resume automatically only when exactly one home matches and
+directory. Antigravity checks both current and legacy conversation filenames under its CLI state directory. All three resume automatically only when exactly one home matches and
 lookup coverage was complete. Each provider's CLI keeps its resume argument
 construction and calls its provider's session-ID validation.
 

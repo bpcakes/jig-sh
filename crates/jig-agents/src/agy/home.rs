@@ -19,7 +19,10 @@ pub(super) const FILE_STORAGE: &str = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
 
 #[derive(Clone)]
 pub struct Home {
+    /// Path spelling that selects this login mode when passed back to Jig.
     pub(super) path: PathBuf,
+    /// Directory selected at discovery. File logins pass it directly to agy.
+    pub(super) target: PathBuf,
     pub(super) native: bool,
 }
 
@@ -32,7 +35,7 @@ impl Home {
             .env_remove("ANTIGRAVITY_APP_DATA_DIR");
         if !self.native {
             let mut root = OsString::from("--gemini_dir=");
-            root.push(&self.path);
+            root.push(&self.target);
             command
                 .arg(root)
                 .arg(format!("--app_data_dir={APP_DIR}"))
@@ -42,15 +45,43 @@ impl Home {
     }
 
     pub(super) fn validate(&self) -> Result<Self> {
-        if self.native && !self.path.try_exists()? {
-            return Ok(self.clone());
-        }
+        let current = match self.path.canonicalize() {
+            Ok(current) => current,
+            Err(error)
+                if self.native
+                    && error.kind() == ErrorKind::NotFound
+                    && self
+                        .path
+                        .symlink_metadata()
+                        .is_err_and(|e| e.kind() == ErrorKind::NotFound) =>
+            {
+                // agy can create a previously absent native directory on first launch.
+                unlinked_target(&self.path)
+            }
+            Err(error) => {
+                return Err(error).with_context(|| {
+                    format!("Could not resolve Antigravity home {}", display(&self.path))
+                });
+            }
+        };
         anyhow::ensure!(
-            self.path.is_dir(),
+            current == self.target,
+            "Antigravity home changed since selection: {}",
+            display(&self.path)
+        );
+        anyhow::ensure!(
+            current.is_dir() || (self.native && !current.try_exists()?),
             "Antigravity home is not a directory: {}",
             display(&self.path)
         );
         Ok(self.clone())
+    }
+}
+
+fn unlinked_target(path: &Path) -> PathBuf {
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) => canonical_key(parent).join(name),
+        _ => path.to_owned(),
     }
 }
 
@@ -113,7 +144,10 @@ pub(super) fn resolve(input: &Path) -> Result<Home> {
         && path.parent().is_some_and(|parent| same_path(parent, &root));
     Home {
         native,
-        path: canonical_key(&path),
+        target: path
+            .canonicalize()
+            .unwrap_or_else(|_| unlinked_target(&path)),
+        path,
     }
     .validate()
 }
@@ -134,12 +168,15 @@ fn discover_in(root: &Path, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Hom
         Ok(())
     };
     check()?;
-    let default = canonical_key(&root.join(".gemini"));
+    let default = root.join(".gemini");
     let mut homes = Homes {
         entries: vec![(
             "default".into(),
             Home {
                 path: default.clone(),
+                target: default
+                    .canonicalize()
+                    .unwrap_or_else(|_| unlinked_target(&default)),
                 native: true,
             },
         )],
@@ -215,7 +252,8 @@ fn discover_in(root: &Path, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Hom
         homes.entries.push((
             name,
             Home {
-                path: key,
+                path,
+                target: key,
                 native: false,
             },
         ));
@@ -250,6 +288,28 @@ mod tests {
         let error = discover_in(root.path(), &cancelled).err().unwrap();
         assert!(error.to_string().contains("cancelled"));
         assert_eq!(polls.into_inner(), 11);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn revalidation_checks_the_live_native_symlink_target() {
+        use std::os::unix::fs::symlink;
+        let root = tempfile::tempdir().unwrap();
+        let default = root.path().join(".gemini");
+        let first = root.path().join("first");
+        let second = root.path().join("second");
+        fs::create_dir(&first).unwrap();
+        fs::create_dir(&second).unwrap();
+        symlink(&first, &default).unwrap();
+        let homes = discover_in(root.path(), &|| false).unwrap();
+        let native = &homes.entries[0].1;
+        assert!(Agy.revalidate(native).is_ok());
+        let replacement = root.path().join("replacement");
+        symlink(&second, &replacement).unwrap();
+        fs::rename(replacement, &default).unwrap();
+        let error = Agy.revalidate(native).err().unwrap();
+        assert!(error.to_string().contains("changed since selection"));
+        assert!(first.is_dir());
     }
 
     #[test]

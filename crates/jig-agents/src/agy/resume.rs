@@ -23,18 +23,12 @@ pub(super) fn lookup(
     progress(0, total);
     for (i, (_, home)) in homes.entries.iter().enumerate() {
         anyhow::ensure!(!cancelled(), "Antigravity session lookup was cancelled");
-        let file = home
-            .path
-            .join(APP_DIR)
-            .join("conversations")
-            .join(format!("{id}.db"));
-        match fs::metadata(&file) {
-            Ok(meta) if meta.is_file() => matches.push(home),
-            Ok(_) => {}
-            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
-            Err(e) => {
+        match contains_conversation(home, &id) {
+            Ok(true) => matches.push(home),
+            Ok(false) => {}
+            Err(error) => {
                 complete = false;
-                warnings.push(format!("Could not inspect {}: {e}", display(&file)));
+                warnings.push(error);
             }
         }
         progress(i + 1, total);
@@ -56,4 +50,19 @@ pub(super) fn lookup(
         "Antigravity conversation {id} {reason}; checked homes: {checked}. Pass --home HOME to choose explicitly."
     ));
     bail!("{}", warnings.join("\n"))
+}
+
+fn contains_conversation(home: &Home, id: &str) -> Result<bool, String> {
+    let directory = home.target.join(APP_DIR).join("conversations");
+    let mut result = Ok(false);
+    for extension in ["db", "pb"] {
+        let file = directory.join(format!("{id}.{extension}"));
+        match fs::metadata(&file) {
+            Ok(meta) if meta.is_file() => return Ok(true),
+            Ok(_) => {}
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
+            Err(e) => result = Err(format!("Could not inspect {}: {e}", display(&file))),
+        }
+    }
+    result
 }
