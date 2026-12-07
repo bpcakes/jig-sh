@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::{Agy, home::Home, version};
 use crate::agent_provider::{AgentProvider, HomeInspection};
-use crate::parallel::{MAX_PARALLEL_HOME_WORKERS, execute_homes_parallel};
+use crate::parallel::try_for_each_home_parallel;
 
 pub(super) const SUBSCRIPTION: &str = "gemini";
 pub(super) struct Inspection(pub Vec<Home>);
@@ -41,23 +41,7 @@ impl HomeInspection for Inspection {
             }
             return Ok(());
         }
-        let mut result = Ok(());
-        execute_homes_parallel(
-            &self.0,
-            MAX_PARALLEL_HOME_WORKERS,
-            |_| cancelled().then(|| Ok(failure("Inspection cancelled"))),
-            |home| inspect(&home, cancelled),
-            |index, details| {
-                result = match details {
-                    Ok(details) => emit(index, details.take()),
-                    Err(error) => Err(std::mem::take(error)),
-                };
-                result.is_ok()
-            },
-            || Err("Antigravity inspection worker panicked".into()),
-            || Err("Antigravity inspection worker stopped".into()),
-        );
-        result
+        try_for_each_home_parallel(&self.0, cancelled, |home, stop| inspect(&home, stop), emit)
     }
 }
 
@@ -66,13 +50,16 @@ fn failure(error: &str) -> Value {
 }
 
 fn inspect(home: &Home, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Value, String> {
+    if let Err(error) = home.validate() {
+        return Ok(failure(&error.to_string()));
+    }
     let mut command = home.command();
     command
         .args(["usage", "--json"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    inspection_result(run_owned_process_tree_with_output_limits(
+    let details = inspection_result(run_owned_process_tree_with_output_limits(
         &mut command,
         Duration::from_secs(8),
         ProcessOutputLimits {
@@ -80,7 +67,13 @@ fn inspect(home: &Home, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Value, 
             stderr: 4096,
         },
         cancelled,
-    ))
+    ))?;
+    // A first native usage call may have created the directory. Pin its
+    // identity before publishing quota to the picker or automatic selection.
+    Ok(match home.validate() {
+        Ok(_) => details,
+        Err(error) => failure(&error.to_string()),
+    })
 }
 
 fn inspection_result(

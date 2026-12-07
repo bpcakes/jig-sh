@@ -72,6 +72,7 @@ impl AgentProvider for Codex {
         let mut command = Command::new(&bin);
         command.args(args).env(super::CODEX_HOME_ENV, home);
         Ok(PreparedLaunch {
+            launch_check: None,
             command,
             report: super::dry_run_report(home, args),
             error_context: format!(

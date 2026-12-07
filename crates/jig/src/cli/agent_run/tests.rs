@@ -79,6 +79,7 @@ impl AgentProvider for ExampleProvider {
             command.env("EXAMPLE_CONFIG_DIR", path);
         }
         Ok(PreparedLaunch {
+            launch_check: None,
             command,
             report: json!({"ok":true, "command":"example-agent launch", "args":args.iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>()}),
             error_context: "example launch failed".into(),

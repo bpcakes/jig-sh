@@ -58,15 +58,18 @@ pub(super) fn run(command: AgyCommand, json: bool) -> Result<()> {
             auto_select,
             dry_run,
             args,
-        } => agent_run::launch(
-            &Agy,
-            home.as_deref(),
-            &args,
-            auto_select,
-            dry_run,
-            json,
-            render::command,
-        ),
+        } => {
+            jig_agents::agy::validate_launch_args(&args)?;
+            agent_run::launch(
+                &Agy,
+                home.as_deref(),
+                &args,
+                auto_select,
+                dry_run,
+                json,
+                render::command,
+            )
+        }
         AgyCommand::Resume {
             session,
             home,

@@ -124,15 +124,15 @@ fn each_listed_path_selects_its_login_even_with_a_symlink_and_an_ambiguous_name(
 }
 
 #[test]
-fn names_that_match_native_aliases_round_trip_through_listing_launch_and_resume() {
+fn names_with_special_meanings_round_trip_through_listing_launch_and_resume() {
     let temp = support::tempdir().unwrap();
     let root = temp.path();
-    for alias in ["agy", "default"] {
+    for alias in ["agy", "default", "~"] {
         fs::create_dir_all(root.join(".config/agy-profiles").join(alias)).unwrap();
     }
     let homes = report(jig(root).args(["homes", "--json"]).output().unwrap());
     let rows = homes["homes"].as_array().unwrap();
-    assert_eq!(rows.len(), 3);
+    assert_eq!(rows.len(), 4);
     for row in rows {
         let name = row["name"].as_str().unwrap();
         for args in [
@@ -214,4 +214,59 @@ fn routing_flags_are_reserved_and_literal_option_values_are_preserved() {
             .unwrap(),
     );
     assert_eq!(parsed["args"], json!(literal));
+}
+
+#[test]
+fn broken_native_symlink_is_reported_and_excluded_from_quota_inspection() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    symlink("missing-target", root.join(".gemini")).unwrap();
+    fs::create_dir(root.join(".gemini-work")).unwrap();
+    stub(
+        root,
+        r#"#!/bin/sh
+case "$1" in
+  --version) echo 1.5.25 ;;
+  --gemini_dir=*) echo 'Please sign in' >&2; exit 1 ;;
+  *) touch native-spawned; exit 1 ;;
+esac
+"#,
+    );
+    for args in [vec!["homes", "--json"], vec!["homes", "--usage", "--json"]] {
+        let listing = report(jig(root).args(args).output().unwrap());
+        assert_eq!(listing["outcome"], "partial");
+        assert!(listing["warnings"][0].as_str().unwrap().contains(".gemini"));
+        assert_eq!(listing["homes"].as_array().unwrap().len(), 1);
+        assert_eq!(listing["homes"][0]["default_config"], false);
+        assert!(!root.join("native-spawned").exists());
+    }
+    assert!(
+        !jig(root)
+            .args(["launch", "default", "--dry-run"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+}
+
+#[test]
+fn replacing_a_profile_during_the_version_check_prevents_exec() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    fs::create_dir(root.join(".gemini-work")).unwrap();
+    stub(
+        root,
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then
+  mv .gemini-work original && mkdir .gemini-work && echo 1.5.25
+else
+  touch launched
+fi
+"#,
+    );
+    let output = jig(root).args(["launch", "work"]).output().unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("changed since selection"));
+    assert!(!root.join("launched").exists());
 }

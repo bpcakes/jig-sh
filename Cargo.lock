@@ -1437,6 +1437,8 @@ name = "jig-agents"
 version = "0.9.5-dev"
 dependencies = [
  "anyhow",
+ "cap-fs-ext",
+ "cap-std",
  "chrono",
  "dirs",
  "jig-context",

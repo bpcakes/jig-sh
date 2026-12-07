@@ -115,3 +115,60 @@ fn resume_owns_its_selector_and_launch_still_accepts_native_session_options() {
         json!(["--conversation", SESSION, "-p", "--resume=literal"])
     );
 }
+
+#[test]
+fn invalid_launch_flags_fail_before_discovery_or_the_picker() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    stub(root, "#!/bin/sh\ntouch spawned\n");
+    for args in [vec!["launch", "--auto", "--dry-run"], vec!["launch"]] {
+        let output = jig(root)
+            .args(args)
+            .args(["--", "--gemini_dir=other"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("select the profile with HOME"));
+        assert!(!root.join("spawned").exists());
+    }
+}
+
+#[test]
+fn resume_rejects_subcommands_but_accepts_their_names_as_option_values() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    for native in [
+        vec!["conversations", "list"],
+        vec!["--", "conversations", "clean"],
+        vec!["--model", "conversations", "acp"],
+        vec!["--remote-control", "usage"],
+    ] {
+        let output = jig(root)
+            .args(["resume", SESSION, "--dry-run", "--json", "--"])
+            .args(native)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains("Native Antigravity subcommands"));
+    }
+    let native = ["--model", "conversations", "-p", "mcp", "--agent=usage"];
+    let result = report(
+        jig(root)
+            .args([
+                "resume",
+                SESSION,
+                "--home",
+                "default",
+                "--dry-run",
+                "--json",
+                "--",
+            ])
+            .args(native)
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        result["args"],
+        json!([["--conversation", SESSION].as_slice(), &native].concat())
+    );
+}

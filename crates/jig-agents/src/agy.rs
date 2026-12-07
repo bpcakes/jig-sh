@@ -16,7 +16,7 @@ mod resume;
 mod usage;
 mod version;
 
-pub use arguments::validate_resume_args;
+pub use arguments::{validate_launch_args, validate_resume_args};
 pub use home::Home;
 pub use resume::normalize_session_id;
 
@@ -89,7 +89,8 @@ impl AgentProvider for Agy {
     }
 
     fn prepare(&self, home: &Home, args: &[OsString]) -> Result<PreparedLaunch> {
-        arguments::validate(args, false)?;
+        validate_launch_args(args)?;
+        let home = home.validate()?;
         let mut command = home.command();
         command.args(args);
         let bin = command.get_program();
@@ -107,19 +108,21 @@ impl AgentProvider for Agy {
             "args": command.get_args().map(|arg| arg.to_string_lossy()).collect::<Vec<_>>(),
             "representation_lossy": representation_lossy,
         });
+        let launch_check: Option<LaunchCheck> = if home.native {
+            None
+        } else {
+            Some(Box::new(move |binary, cancelled| {
+                version::check_file_storage(binary, cancelled)?;
+                home.validate()?;
+                Ok(())
+            }))
+        };
         Ok(PreparedLaunch {
+            launch_check,
             command,
             report,
             error_context: "Failed to launch Antigravity; install agy or set JIG_AGY_BIN".into(),
         })
-    }
-
-    fn launch_check(command: &std::process::Command) -> Option<LaunchCheck> {
-        // Only alternate homes install this override on the prepared command.
-        command
-            .get_envs()
-            .any(|(key, value)| key == home::FILE_STORAGE && value.is_some())
-            .then_some(version::check_file_storage)
     }
 
     fn homes_report(

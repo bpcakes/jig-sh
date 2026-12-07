@@ -20,12 +20,17 @@ fn subcommand(name: &[u8]) -> Context {
     }
 }
 
+/// Validate forwarded arguments before selecting a launch profile.
+pub fn validate_launch_args(args: &[OsString]) -> Result<()> {
+    validate(args, false)
+}
+
 /// Validate the caller's arguments before adding Jig's own conversation selector.
 pub fn validate_resume_args(args: &[OsString]) -> Result<()> {
     validate(args, true)
 }
 
-pub(super) fn validate(args: &[OsString], resume: bool) -> Result<()> {
+fn validate(args: &[OsString], resume: bool) -> Result<()> {
     let mut args = args.iter();
     let mut context = Context::Global;
     while let Some(arg) = args.next() {
@@ -35,6 +40,7 @@ pub(super) fn validate(args: &[OsString], resume: bool) -> Result<()> {
                 Context::Global => {
                     // agy can still dispatch a subcommand after its global terminator.
                     let Some(command) = args.next() else { break };
+                    reject_resume_subcommand(resume)?;
                     let command = command.as_encoded_bytes();
                     if command.starts_with(b"-") {
                         break;
@@ -50,6 +56,7 @@ pub(super) fn validate(args: &[OsString], resume: bool) -> Result<()> {
             .strip_prefix(b"--")
             .or_else(|| bytes.strip_prefix(b"-"))
         else {
+            reject_resume_subcommand(resume)?;
             context = match context {
                 Context::Global => subcommand(bytes),
                 Context::Mcp if bytes == b"add" => Context::McpAdd,
@@ -96,6 +103,16 @@ pub(super) fn validate(args: &[OsString], resume: bool) -> Result<()> {
             None => {}
         }
     }
+    Ok(())
+}
+
+// A root agy session has no positional arguments. Its first unconsumed
+// positional token dispatches a subcommand even after the global terminator.
+fn reject_resume_subcommand(resume: bool) -> Result<()> {
+    anyhow::ensure!(
+        !resume,
+        "Native Antigravity subcommands cannot resume the session ID supplied to jig agy resume"
+    );
     Ok(())
 }
 

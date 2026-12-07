@@ -25,7 +25,7 @@ bucket), a provider-owned `Home` type, and implementations of these operations:
 Providers own report schemas and inspection scheduling because existing contracts
 differ. Codex plain listing inspects accounts through its app-server; Claude plain
 listing only discovers directories, and `--usage` opts into credential/network
-access. Antigravity lists directories and uses its native `agy usage --json` command for inspection. Its optional `launch_check` verifies file-login support before a real alternate-home launch. Both checks run with cooperative cancellation.
+access. Antigravity lists directories and uses its native `agy usage --json` command for inspection. For an alternate home, the prepared command retains a directory handle through its `launch_check`, which verifies file-login support and rechecks the directory identity before handoff. Both checks run with cooperative cancellation.
 
 Claude's picker waits up to 30 seconds for a Keychain permission dialog;
 headless inspection reads through the same tool, which may briefly show that

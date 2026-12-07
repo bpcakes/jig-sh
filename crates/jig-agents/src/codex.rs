@@ -275,7 +275,7 @@ where
     let inspected = execute_homes_parallel(
         discovered,
         MAX_PARALLEL_HOME_WORKERS,
-        |_| None,
+        || false,
         inspect,
         |index, result| match progress(index, result) {
             Ok(()) => true,
