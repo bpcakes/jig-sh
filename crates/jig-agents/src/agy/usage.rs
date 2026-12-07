@@ -16,6 +16,19 @@ use crate::parallel::try_for_each_home_parallel;
 pub(super) const SUBSCRIPTION: &str = "gemini";
 pub(super) struct Inspection(pub Vec<Home>);
 
+pub(super) fn auth_override() -> Option<&'static str> {
+    ["AGY_ADC_AUTH", "GEMINI_API_KEY"]
+        .into_iter()
+        .find(|key| std::env::var_os(key).is_some_and(|value| !value.is_empty()))
+}
+
+fn check_inspection(cancelled: &(dyn Fn() -> bool + Sync)) -> anyhow::Result<()> {
+    if let Some(key) = auth_override() {
+        anyhow::bail!("Per-profile Antigravity quota is unavailable while {key} is set");
+    }
+    version::check_usage(&Agy::METADATA.executable(), cancelled)
+}
+
 impl HomeInspection for Inspection {
     fn error_blocks_handoff(&self) -> bool {
         true
@@ -26,8 +39,7 @@ impl HomeInspection for Inspection {
         emit: &mut dyn FnMut(usize, Value) -> Result<(), String>,
         cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<(), String> {
-        let executable = Agy::METADATA.executable();
-        if let Err(error) = version::check_usage(&executable, cancelled) {
+        if let Err(error) = check_inspection(cancelled) {
             if let Some(cleanup @ OwnedProcessTreeError::Cleanup(_)) =
                 error.downcast_ref::<OwnedProcessTreeError>()
             {
@@ -220,6 +232,42 @@ impl Bucket {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn picker_retains_selectable_profiles_when_adc_prevents_quota_attribution() {
+        use crate::agent_provider::InspectionMode;
+        use crate::test_env::{EnvVarGuard, lock_env};
+
+        let _env = lock_env();
+        let root = tempfile::tempdir().unwrap();
+        let _home = EnvVarGuard::set("HOME", root.path());
+        let _adc = EnvVarGuard::set("AGY_ADC_AUTH", "true");
+        let _bin = EnvVarGuard::set("JIG_AGY_BIN", root.path().join("absent-executable"));
+        std::fs::create_dir(root.path().join(".gemini-work")).unwrap();
+        let discovery = Agy.discover(InspectionMode::Interactive).unwrap();
+        assert_eq!(discovery.choices.len(), 2);
+        let mut rows = Vec::new();
+        discovery
+            .inspection
+            .unwrap()
+            .inspect(
+                &mut |index, details| {
+                    assert!(
+                        details["inspection_error"]
+                            .as_str()
+                            .unwrap()
+                            .contains("AGY_ADC_AUTH")
+                    );
+                    assert_eq!(details["rate_limits"], json!([]));
+                    rows.push(index);
+                    Ok(())
+                },
+                &|| false,
+            )
+            .unwrap();
+        assert_eq!(rows, [0, 1]);
+    }
 
     #[test]
     fn unconfirmed_cleanup_blocks_handoff_while_unavailable_quota_is_a_home_update() {

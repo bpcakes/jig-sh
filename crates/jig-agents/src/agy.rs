@@ -48,13 +48,12 @@ impl AgentProvider for Agy {
         mode: InspectionMode,
         cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<Discovery<Home>> {
-        if mode == InspectionMode::Headless {
-            for key in ["AGY_ADC_AUTH", "GEMINI_API_KEY"] {
-                anyhow::ensure!(
-                    !std::env::var_os(key).is_some_and(|value| !value.is_empty()),
-                    "Automatic subscription selection is unavailable while {key} is set; pass HOME explicitly"
-                );
-            }
+        if mode == InspectionMode::Headless
+            && let Some(key) = usage::auth_override()
+        {
+            anyhow::bail!(
+                "Automatic subscription selection is unavailable while {key} is set; pass HOME explicitly"
+            );
         }
         let homes = home::discover(cancelled)?;
         let inspection = usage::Inspection(homes.entries.iter().map(|(_, h)| h.clone()).collect());

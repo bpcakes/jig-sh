@@ -67,6 +67,7 @@ esac
 fn ambient_authentication_requires_an_explicit_profile_for_launch() {
     let temp = support::tempdir().unwrap();
     let root = temp.path();
+    fs::create_dir(root.join(".gemini-work")).unwrap();
     stub(root, "#!/bin/sh\ntouch spawned\n");
     for (key, value) in [("AGY_ADC_AUTH", "true"), ("GEMINI_API_KEY", "example")] {
         let output = jig(root)
@@ -77,6 +78,22 @@ fn ambient_authentication_requires_an_explicit_profile_for_launch() {
         assert!(!output.status.success());
         let diagnostic = String::from_utf8(output.stdout).unwrap();
         assert!(diagnostic.contains(key) && diagnostic.contains("pass HOME explicitly"));
+        let listing = report(
+            jig(root)
+                .env(key, value)
+                .args(["homes", "--usage", "--json"])
+                .output()
+                .unwrap(),
+        );
+        assert_eq!(listing["outcome"], "partial");
+        let homes = listing["homes"].as_array().unwrap();
+        assert_eq!(homes.len(), 2);
+        for home in homes {
+            assert!(home["inspection_error"].as_str().unwrap().contains(key));
+            assert_eq!(home["status"], "unknown");
+            assert!(home["account"].is_null());
+            assert_eq!(home["rate_limits"], json!([]));
+        }
         assert!(!root.join("spawned").exists());
         let explicit = jig(root)
             .env(key, value)
@@ -85,6 +102,15 @@ fn ambient_authentication_requires_an_explicit_profile_for_launch() {
             .unwrap();
         assert_eq!(report(explicit)["default_config"], true);
     }
+    stub(root, "#!/bin/sh\ntest \"$AGY_ADC_AUTH\" = true\n");
+    assert!(
+        jig(root)
+            .env("AGY_ADC_AUTH", "true")
+            .args(["launch", "default"])
+            .status()
+            .unwrap()
+            .success()
+    );
 }
 
 #[test]

@@ -10,6 +10,9 @@ fn acp_cannot_override_the_selected_home_in_either_flag_spelling() {
         vec!["acp"],
         vec!["--", "acp"],
         vec!["--model", "example", "acp"],
+        vec!["--use_local_chrome", "acp"],
+        vec!["--example-flag", "acp"],
+        vec!["--example-flag", "--", "acp"],
     ] {
         for flags in [
             vec!["--gemini-dir=/other"],
@@ -179,4 +182,128 @@ fn resume_rejects_subcommands_but_accepts_their_names_as_option_values() {
         result["args"],
         json!([["--conversation", SESSION].as_slice(), &native].concat())
     );
+}
+
+#[test]
+fn remote_agent_mode_is_checked_before_local_lookup_and_only_for_resume() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    stub(root, "#!/bin/sh\ntouch spawned\n");
+    for args in [
+        vec!["--remote-agent"],
+        vec!["-remote-agent=T"],
+        vec!["--remote-agent=1"],
+        vec!["--remote-agent=false", "--remote-agent=True"],
+        vec!["--noremote-agent", "--remote-agent"],
+    ] {
+        let output = jig(root)
+            .args(["resume", SESSION, "--"])
+            .args(&args)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("cannot resume a local conversation")
+        );
+        let launch = report(
+            jig(root)
+                .args(["launch", "default", "--dry-run", "--json", "--"])
+                .args(&args)
+                .output()
+                .unwrap(),
+        );
+        assert_eq!(launch["args"], json!(args));
+    }
+    for args in [
+        vec!["--remote-agent=0"],
+        vec!["--remote-agent", "-remote-agent=FALSE"],
+        vec!["--remote-agent", "-noremote-agent"],
+        vec!["--remote-control", "-p", "--remote-agent"],
+    ] {
+        let resume = report(
+            jig(root)
+                .args([
+                    "resume",
+                    SESSION,
+                    "--home",
+                    "default",
+                    "--dry-run",
+                    "--json",
+                    "--",
+                ])
+                .args(&args)
+                .output()
+                .unwrap(),
+        );
+        assert_eq!(
+            resume["args"],
+            json!([["--conversation", SESSION].as_slice(), &args].concat())
+        );
+    }
+    assert!(!root.join("spawned").exists());
+}
+
+#[test]
+fn session_flags_after_booleans_keep_native_values_and_reserved_boundaries() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    let preview = |args: &[&str]| {
+        jig(root)
+            .args([
+                "resume",
+                SESSION,
+                "--home",
+                "default",
+                "--dry-run",
+                "--json",
+                "--",
+            ])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for args in [
+        vec!["--use_local_chrome", "-p", "hello"],
+        vec!["--nouse_local_chrome", "-p", "hello"],
+        vec![
+            "--silent_init",
+            "--model",
+            "conversations",
+            "-p",
+            "--gemini_dir=literal",
+        ],
+        vec!["--example-flag", "--sandbox", "-p", "hello"],
+        vec!["--example-flag", "--sandbox", "-p", "--gemini_dir=literal"],
+    ] {
+        assert_eq!(
+            report(preview(&args))["args"],
+            json!([["--conversation", SESSION].as_slice(), &args].concat())
+        );
+    }
+    for (args, reason) in [
+        (
+            vec!["--use_local_chrome", "-p", "hello", "--gemini_dir=other"],
+            "home-routing",
+        ),
+        (
+            vec!["--use_local_chrome", "-p", "hello", "conversations", "list"],
+            "subcommands",
+        ),
+        (
+            vec!["--example-flag", "-p", "--remote-agent"],
+            "local conversation",
+        ),
+        (
+            vec!["--example-flag", "-p", "--app_data_dir=other"],
+            "home-routing",
+        ),
+        (
+            vec!["--example-flag", "-p", "conversations", "list"],
+            "subcommands",
+        ),
+    ] {
+        let output = preview(&args);
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains(reason));
+    }
 }

@@ -33,8 +33,16 @@ pub fn validate_resume_args(args: &[OsString]) -> Result<()> {
 fn validate(args: &[OsString], resume: bool) -> Result<()> {
     let mut args = args.iter();
     let mut context = Context::Global;
+    let mut possible_value = false;
+    let mut remote_agent = false;
     while let Some(arg) = args.next() {
         let bytes = arg.as_encoded_bytes();
+        if possible_value && !resume && (bytes == b"--" || !bytes.starts_with(b"-")) {
+            // This token could be an option value or the start of a different
+            // command. Keep checking routing flags in either interpretation.
+            context = Context::Other;
+            possible_value = false;
+        }
         if bytes == b"--" {
             match context {
                 Context::Global => {
@@ -68,8 +76,9 @@ fn validate(args: &[OsString], resume: bool) -> Result<()> {
         };
         let mut parts = option.splitn(2, |&b| b == b'=');
         let name = parts.next().unwrap_or_default();
+        let value = parts.next();
         if matches!(name, b"gemini_dir" | b"app_data_dir")
-            || (matches!(context, Context::Acp | Context::Other)
+            || ((possible_value || matches!(context, Context::Acp | Context::Other))
                 && matches!(name, b"gemini-dir" | b"app-data-dir" | b"cli_dir_name"))
         {
             bail!(
@@ -87,22 +96,37 @@ fn validate(args: &[OsString], resume: bool) -> Result<()> {
                 "Antigravity conversation selectors conflict with the session ID supplied to jig agy resume"
             );
         }
-        if parts.next().is_some() {
+        if resume && matches!(name, b"remote-agent" | b"noremote-agent") {
+            let enabled = match (name, value) {
+                (b"noremote-agent", _) => false,
+                (_, None | Some(b"true" | b"True" | b"TRUE" | b"t" | b"T" | b"1")) => true,
+                (_, Some(b"false" | b"False" | b"FALSE" | b"f" | b"F" | b"0")) => false,
+                _ => bail!("Invalid boolean value for Antigravity --remote-agent"),
+            };
+            // Go boolean flags use the last value. A flag that might be the
+            // preceding option's value cannot reliably turn remote mode off.
+            remote_agent = enabled || (possible_value && remote_agent);
+        }
+        if value.is_some() {
+            possible_value = false;
             continue;
         }
         match takes_value(context, name) {
-            Some(true) => {
+            Some(true) if !possible_value => {
                 args.next();
             }
-            Some(false) => {}
-            None if matches!(context, Context::Global | Context::Acp) => {
-                // Unknown arity: keep protecting routing tokens, without assuming
-                // a later argument is an option value or a subcommand delimiter.
-                context = Context::Other;
-            }
+            Some(true) => {} // The next token could still be a native option or command.
+            Some(false) => possible_value = false,
+            // An unrecognized flag can consume one value. A complete option
+            // (a boolean or an inline value) restores an unambiguous boundary.
+            None if matches!(context, Context::Global | Context::Acp) => possible_value = true,
             None => {}
         }
     }
+    anyhow::ensure!(
+        !remote_agent,
+        "Antigravity --remote-agent cannot resume a local conversation. Use jig agy launch for a remote session."
+    );
     Ok(())
 }
 
@@ -120,6 +144,7 @@ fn reject_resume_subcommand(resume: bool) -> Result<()> {
 // inline value was already handled by the caller and consumes no extra argv.
 fn takes_value(context: Context, name: &[u8]) -> Option<bool> {
     match context {
+        Context::Global if global_boolean(name) => Some(false),
         Context::Global => match name {
             b"p"
             | b"print"
@@ -132,24 +157,26 @@ fn takes_value(context: Context, name: &[u8]) -> Option<bool> {
             | b"model"
             | b"agent"
             | b"add-dir"
+            | b"AuditLogPath"
             | b"effort"
             | b"input-format"
             | b"json-schema"
             | b"log-file"
+            | b"log_backtrace_at"
+            | b"log_dir"
+            | b"log_link"
+            | b"logbuflevel"
+            | b"mlock_style"
             | b"mode"
             | b"output-format"
             | b"print-timeout"
             | b"project"
             | b"remote-control-name"
-            | b"settings" => Some(true),
-            b"c"
-            | b"continue"
-            | b"dangerously-skip-permissions"
-            | b"disable-slash-commands"
-            | b"new-project"
-            | b"remote-agent"
-            | b"remote-control"
-            | b"sandbox" => Some(false),
+            | b"settings"
+            | b"stderrthreshold"
+            | b"undefok"
+            | b"v"
+            | b"vmodule" => Some(true),
             _ => None,
         },
         Context::Acp => match name {
@@ -182,4 +209,32 @@ fn takes_value(context: Context, name: &[u8]) -> Option<bool> {
         }
         _ => None,
     }
+}
+
+// agy's global booleans (including the logging flags in --helpfull) accept
+// the native "no" prefix. Neither spelling consumes the following argument.
+fn global_boolean(name: &[u8]) -> bool {
+    matches!(
+        name.strip_prefix(b"no").unwrap_or(name),
+        b"AuditLogVerbose"
+            | b"alsologtostderr"
+            | b"c"
+            | b"continue"
+            | b"dangerously-skip-permissions"
+            | b"disable-slash-commands"
+            | b"disable_log_to_disk"
+            | b"logtostderr"
+            | b"new-project"
+            | b"protosanitizer_use_old_annotation_sets"
+            | b"protosanitizer_use_sensitivity_based_logic"
+            | b"protosanitizer_use_streamz_for_sanitization_monitoring"
+            | b"remote-agent"
+            | b"remote-control"
+            | b"sandbox"
+            | b"silent_init"
+            | b"syslog_on_start"
+            | b"use_local_chrome"
+            | b"util_status_save_stack_trace"
+            | b"version"
+    )
 }

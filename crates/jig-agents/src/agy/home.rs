@@ -94,6 +94,17 @@ impl Home {
     }
 
     pub(super) fn validate(&self) -> Result<Self> {
+        self.check_directory(true)?;
+        Ok(self.clone())
+    }
+
+    /// Conversation lookup relies on the identities (including absence)
+    /// observed during discovery to establish coverage.
+    pub(super) fn validate_lookup(&self) -> Result<()> {
+        self.check_directory(false)
+    }
+
+    fn check_directory(&self, allow_first_creation: bool) -> Result<()> {
         let changed = || {
             format!(
                 "Antigravity home changed since selection: {}",
@@ -102,14 +113,15 @@ impl Home {
         };
         let (target, current) = open_home(&self.path, self.native).with_context(changed)?;
         anyhow::ensure!(target == self.target, changed());
-        if let Some(dir) = current {
-            let identity = dir.identity;
-            let observed = self.directory.get_or_init(|| dir);
-            anyhow::ensure!(identity == observed.identity, changed());
-        } else {
-            anyhow::ensure!(self.directory.get().is_none(), changed());
+        let identity = current.as_ref().map(|dir| dir.identity);
+        if allow_first_creation && let Some(dir) = current {
+            self.directory.get_or_init(|| dir);
         }
-        Ok(self.clone())
+        anyhow::ensure!(
+            identity == self.directory.get().map(|dir| dir.identity),
+            changed()
+        );
+        Ok(())
     }
 }
 
