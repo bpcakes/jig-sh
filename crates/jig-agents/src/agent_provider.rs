@@ -64,6 +64,10 @@ pub struct PreparedLaunch {
     pub error_context: String,
 }
 
+/// A provider may verify the installed executable immediately before a real
+/// handoff. The CLI supervises the probe and never runs it for a preview.
+pub type LaunchCheck = fn(&std::ffi::OsStr, &(dyn Fn() -> bool + Sync)) -> Result<()>;
+
 pub trait AgentProvider {
     type Home;
     const METADATA: Metadata;
@@ -74,6 +78,9 @@ pub trait AgentProvider {
     fn revalidate(&self, home: &Self::Home) -> Result<Self::Home>;
     /// Prepare exact argv/environment and a display-only report without spawning or reading auth.
     fn prepare(&self, home: &Self::Home, args: &[OsString]) -> Result<PreparedLaunch>;
+    fn launch_check(_command: &Command) -> Option<LaunchCheck> {
+        None
+    }
     /// Providers retain their established report schema and inspection scheduling policy.
     fn homes_report(
         &self,

@@ -1,0 +1,263 @@
+#![cfg(unix)]
+
+mod support;
+
+use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+
+use serde_json::{Value, json};
+
+const SESSION: &str = "2f4c6e8a-1b3d-4f5a-8c7e-9d0b1a2c3e4f";
+
+fn jig(root: &Path) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_jig"));
+    cmd.arg("agy")
+        .current_dir(root)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", root)
+        .env("JIG_AGY_BIN", root.join("example-agy"))
+        .stdin(Stdio::null());
+    cmd
+}
+
+fn report(output: Output) -> Value {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn stub(root: &Path, script: &str) {
+    let bin = root.join("example-agy");
+    fs::write(&bin, script).unwrap();
+    fs::set_permissions(bin, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[test]
+fn discovery_and_previews_resolve_real_names_paths_and_native_mode_without_spawning() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    let profile = root.join(".config/agy-profiles/work");
+    fs::create_dir_all(&profile).unwrap();
+    symlink(&profile, root.join(".gemini-alias")).unwrap();
+    let homes = report(jig(root).args(["homes", "--json"]).output().unwrap());
+    assert_eq!(homes["homes"].as_array().unwrap().len(), 2);
+    assert_eq!(homes["homes"][0]["name"], "default");
+    assert_eq!(homes["outcome"], "complete");
+    for name in [
+        "work",
+        "alias",
+        "~/.config/agy-profiles/work",
+        "./.gemini-alias",
+    ] {
+        let v = report(
+            jig(root)
+                .args(["launch", name, "--dry-run", "--json", "--", "-p", "a b"])
+                .output()
+                .unwrap(),
+        );
+        assert_eq!(
+            v["args"],
+            json!([
+                format!("--gemini_dir={}", profile.canonicalize().unwrap().display()),
+                "--app_data_dir=antigravity-cli",
+                "-p",
+                "a b"
+            ])
+        );
+    }
+    let v = report(
+        jig(root)
+            .args(["launch", "default", "--dry-run", "--json"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(v["args"], json!([]));
+    assert_eq!(v["default_config"], true);
+    assert!(!root.join(".gemini").exists());
+    fs::create_dir(root.join(".gemini-work")).unwrap();
+    assert!(
+        !jig(root)
+            .args(["launch", "work", "--dry-run"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+}
+
+#[test]
+fn resume_checks_only_local_database_filenames_and_requires_unique_coverage() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    let conversation = Path::new("antigravity-cli/conversations").join(format!("{SESSION}.db"));
+    let file = root.join(".gemini-example").join(&conversation);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, b"opaque fixture").unwrap();
+    let run = || {
+        jig(root)
+            .args([
+                "resume",
+                &SESSION.to_uppercase(),
+                "--dry-run",
+                "--json",
+                "--",
+                "--model",
+                "example",
+            ])
+            .output()
+            .unwrap()
+    };
+    let v = report(run());
+    assert_eq!(v["command"], "agy resume");
+    assert_eq!(
+        &v["args"].as_array().unwrap()[2..],
+        json!(["--conversation", SESSION, "--model", "example"])
+            .as_array()
+            .unwrap()
+    );
+    symlink(root.join("absent"), root.join(".gemini-absent")).unwrap();
+    assert!(run().status.success());
+    symlink(root.join(".gemini-loop"), root.join(".gemini-loop")).unwrap();
+    assert!(String::from_utf8_lossy(&run().stdout).contains("incomplete"));
+    let second = root.join(".gemini").join(&conversation);
+    fs::create_dir_all(second.parent().unwrap()).unwrap();
+    fs::write(second, b"copy").unwrap();
+    assert!(String::from_utf8_lossy(&run().stdout).contains("multiple homes"));
+    let explicit = report(
+        jig(root)
+            .args([
+                "resume",
+                SESSION,
+                "--home",
+                "default",
+                "--dry-run",
+                "--json",
+            ])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(explicit["args"], json!(["--conversation", SESSION]));
+    assert!(
+        !jig(root)
+            .args(["resume", "../invalid", "--home", "default", "--dry-run"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+}
+
+#[test]
+fn auto_inspects_and_executes_with_the_same_profile() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    fs::create_dir(root.join(".gemini-work")).unwrap();
+    stub(
+        root,
+        r#"#!/bin/sh
+case "$1" in
+  --version) echo 1.5.25; exit 0 ;;
+  --gemini_dir=*)
+    [ "$2" = "--app_data_dir=antigravity-cli" ] && [ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" = 1 ] || exit 81
+    shift 2
+    remaining=1
+    ;;
+  *) [ -z "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" ] || exit 82; remaining=0 ;;
+esac
+if [ "$1" = usage ]; then
+  [ "$2" = "--json" ] || exit 83
+  printf '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}]},{"name":"Third-party","buckets":[{"id":"3p-5h","window":"5h","remaining_fraction":%s,"reset_time":"%s"}]}]}}}\n' "$remaining" "${EXAMPLE_RESET}"
+  exit 0
+fi
+printf '%s\n' "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" "$#"
+printf '<%s>\n' "$@"
+pwd -P
+exit 37
+"#,
+    );
+    let command = || {
+        let mut cmd = jig(root);
+        let reset = chrono::Utc::now() + chrono::Duration::minutes(30);
+        cmd.env("EXAMPLE_RESET", reset.to_rfc3339());
+        cmd
+    };
+    let value = report(
+        command()
+            .args(["launch", "--auto", "--dry-run", "--json"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(value["selection"]["selected_index"], 1);
+    assert_eq!(
+        value["selection"]["candidates"][0]["assessment"]["reason"],
+        "exhausted"
+    );
+    let output = command()
+        .args(["launch", "--auto", "--", "-p", "a b", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(37));
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "1\n3\n<-p>\n<a b>\n<--json>\n{}\n",
+            root.canonicalize().unwrap().display()
+        )
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn unavailable_usage_fails_closed_without_repeating_child_output() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    stub(
+        root,
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 1.5.25; exit 0; fi\necho 'example-private-diagnostic' >&2\nexit 1\n",
+    );
+    let output = jig(root)
+        .args(["homes", "--usage", "--json"])
+        .output()
+        .unwrap();
+    assert!(output.stderr.is_empty());
+    let v = report(output);
+    assert_eq!(v["outcome"], "partial");
+    assert!(v["homes"][0]["inspection_error"].is_string());
+    assert!(!v.to_string().contains("example-private-diagnostic"));
+    let output = jig(root)
+        .args(["launch", "--auto", "--dry-run", "--json"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let v: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(v["error"]["kind"], "no_eligible_home");
+}
+
+#[test]
+fn older_agy_cannot_launch_an_alternate_profile_with_a_shared_login() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    fs::create_dir(root.join(".gemini-work")).unwrap();
+    stub(
+        root,
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 1.5.15; else echo launched; fi\n",
+    );
+    let output = jig(root).args(["launch", "work"]).output().unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("1.5.16"));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        jig(root)
+            .args(["launch", "default"])
+            .output()
+            .unwrap()
+            .stdout,
+        b"launched\n"
+    );
+}

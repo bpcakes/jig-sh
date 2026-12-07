@@ -313,12 +313,15 @@ a task through the broker but never sees or chooses the passphrase. See
 [Vault runtime](docs/configuration.md#vault-runtime) and
 [SECURITY.md](SECURITY.md).
 
-### Operate coding agents: `claude`, `codex`, `agent`, `loop`
+### Operate coding agents with `agy`, `claude`, `codex`, `agent`, and `loop`
 
 Jig treats agents as first-class operators of the repository, and ships the
 tooling for the people running them:
 
 ```sh
+scripts/jig agy homes --usage        # inspect Antigravity profiles and quota
+scripts/jig agy launch --auto        # launch the profile with the most headroom
+scripts/jig agy resume <session>     # resume a local Antigravity conversation
 scripts/jig claude homes             # list Claude Code configuration homes
 scripts/jig claude launch work       # launch Claude Code with a selected home
 scripts/jig claude resume <session>  # resume a Claude session from its owning home

@@ -95,6 +95,13 @@ pub(super) fn finish<P: AgentProvider>(
     if dry_run {
         return emit(json, output, &prepared.report);
     }
+    if let Some(check) = P::launch_check(&prepared.command) {
+        crate::signal_supervision::supervise(
+            "Agent executable check could not start signal supervision",
+            "Agent executable check could not retire safely",
+            |cancelled| check(prepared.command.get_program(), &cancelled),
+        )?;
+    }
     crate::agent_launch::launch(&mut prepared.command, P::METADATA.name, || {
         prepared.error_context
     })

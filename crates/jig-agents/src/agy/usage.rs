@@ -1,0 +1,246 @@
+use std::process::Stdio;
+use std::time::Duration;
+
+use chrono::DateTime;
+use jig_owned_process::{
+    OwnedProcessTreeError, OwnedProcessTreeOutput, ProcessOutputLimits,
+    run_owned_process_tree_with_output_limits,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::{Agy, home::Home, version};
+use crate::agent_provider::{AgentProvider, HomeInspection};
+use crate::parallel::{MAX_PARALLEL_HOME_WORKERS, execute_homes_parallel};
+
+pub(super) const SUBSCRIPTION: &str = "gemini";
+pub(super) struct Inspection(pub Vec<Home>);
+
+impl HomeInspection for Inspection {
+    fn inspect(
+        &self,
+        emit: &mut dyn FnMut(usize, Value) -> Result<(), String>,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(), String> {
+        let executable = Agy::METADATA.executable();
+        if let Err(error) = version::check_usage(&executable, cancelled) {
+            if matches!(
+                error.downcast_ref::<OwnedProcessTreeError>(),
+                Some(OwnedProcessTreeError::Cleanup(_))
+            ) {
+                return Err(error.to_string());
+            }
+            for index in 0..self.0.len() {
+                if cancelled() {
+                    break;
+                }
+                emit(index, failure(&error.to_string()))?;
+            }
+            return Ok(());
+        }
+        let mut result = Ok(());
+        execute_homes_parallel(
+            &self.0,
+            MAX_PARALLEL_HOME_WORKERS,
+            |_| cancelled().then(|| Ok(failure("Inspection cancelled"))),
+            |home| inspect(&home, cancelled),
+            |index, details| {
+                result = match details {
+                    Ok(details) => emit(index, details.take()),
+                    Err(error) => Err(std::mem::take(error)),
+                };
+                result.is_ok()
+            },
+            || Err("Antigravity inspection worker panicked".into()),
+            || Err("Antigravity inspection worker stopped".into()),
+        );
+        result
+    }
+}
+
+fn failure(error: &str) -> Value {
+    json!({"status":"unknown", "account":null, "rate_limits":[], "inspection_error":error, "usage_error":null})
+}
+
+fn inspect(home: &Home, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Value, String> {
+    let mut command = home.command();
+    command
+        .args(["usage", "--json"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let output = match run_owned_process_tree_with_output_limits(
+        &mut command,
+        Duration::from_secs(8),
+        ProcessOutputLimits {
+            stdout: 256 * 1024,
+            stderr: 4096,
+        },
+        cancelled,
+    ) {
+        Ok(output) => output,
+        Err(error @ OwnedProcessTreeError::Cleanup(_)) => return Err(error.to_string()),
+        Err(error) => {
+            return Ok(failure(&format!(
+                "Could not inspect Antigravity quota: {error}"
+            )));
+        }
+    };
+    Ok(read_usage(output).unwrap_or_else(|error| failure(&error)))
+}
+
+fn read_usage(output: OwnedProcessTreeOutput) -> Result<Value, String> {
+    if !output.status.success() {
+        // Only classify a known diagnostic; raw child output can contain private data.
+        if output
+            .stderr
+            .as_ref()
+            .is_some_and(|s| s.to_string_lossy().contains("Please sign in"))
+        {
+            return Ok(
+                json!({"status":"not logged in","account":null,"rate_limits":[],"inspection_error":null,"usage_error":null}),
+            );
+        }
+        return Err(format!(
+            "agy usage --json failed ({}); check the profile's sign-in and agy version (1.5.22+)",
+            output.status
+        ));
+    }
+    let bytes = output
+        .stdout
+        .filter(|s| s.complete && !s.truncated)
+        .ok_or("Incomplete Antigravity quota response")?
+        .bytes;
+    let value: Value =
+        serde_json::from_slice(&bytes).map_err(|_| "Invalid Antigravity quota JSON")?;
+    let limits = normalize(&value)?;
+    Ok(
+        json!({"status":"authenticated", "account":{"type":"Antigravity"}, "rate_limits":limits, "inspection_error":null, "usage_error":null}),
+    )
+}
+
+#[derive(Deserialize)]
+struct Group {
+    name: String,
+    buckets: Vec<Bucket>,
+}
+#[derive(Deserialize)]
+struct Bucket {
+    id: String,
+    window: String,
+    remaining_fraction: Option<f64>,
+    reset_time: Option<String>,
+    #[serde(default)]
+    disabled: bool,
+}
+
+// The account exposes distinct model pools. Preserve every reported window so
+// a missing, duplicate or unrecognized window can never improve an auto score.
+fn normalize(value: &Value) -> Result<Vec<Value>, String> {
+    if value["status"] != "SUCCESS" || value["command"]["name"] != "usage" {
+        return Err("Antigravity did not return successful usage data".into());
+    }
+    let groups: Vec<Group> = serde_json::from_value(value["command"]["data"]["groups"].clone())
+        .map_err(|_| "Invalid Antigravity quota groups")?;
+    if groups.is_empty() {
+        return Err("Antigravity returned no quota groups".into());
+    }
+    let mut limits = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for group in groups {
+        let mut limit = json!({"name": group.name, "primary": null, "secondary": null});
+        let mut windows = std::collections::HashSet::new();
+        let mut disabled = Vec::new();
+        let mut group_id = None;
+        for bucket in group.buckets {
+            let (slot, minutes) = match bucket.window.as_str() {
+                "5h" => ("primary", 300),
+                "weekly" => ("secondary", 10080),
+                _ => return Err("Unsupported Antigravity quota window".into()),
+            };
+            let id = bucket
+                .id
+                .strip_suffix(&format!("-{}", bucket.window))
+                .filter(|s| !s.is_empty())
+                .ok_or("Invalid Antigravity bucket ID")?;
+            if !windows.insert(slot) || group_id.as_deref().is_some_and(|previous| previous != id) {
+                return Err("Inconsistent Antigravity quota group".into());
+            }
+            group_id = Some(id.to_owned());
+            if bucket.disabled {
+                // agy can return a positive balance without a clock for a disabled
+                // five-hour window while the weekly allowance is exhausted.
+                disabled.push(bucket.id);
+                continue;
+            }
+            limit[slot] = bucket.window_report(minutes)?;
+        }
+        let id = group_id.ok_or("Antigravity returned an empty quota group")?;
+        if !seen.insert(id.clone()) {
+            return Err("Duplicate Antigravity quota group".into());
+        }
+        limit["id"] = json!(id);
+        limit["disabled_windows"] = json!(disabled);
+        limits.push(limit);
+    }
+    Ok(limits)
+}
+
+impl Bucket {
+    fn window_report(&self, minutes: u64) -> Result<Value, String> {
+        let remaining = self
+            .remaining_fraction
+            .filter(|n| (0.0..=1.0).contains(n))
+            .ok_or("Invalid Antigravity remaining fraction")?;
+        let reset = self
+            .reset_time
+            .as_deref()
+            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+            .map(|t| t.timestamp())
+            .ok_or("Invalid Antigravity reset time")?;
+        let mut window = json!({"duration_minutes":minutes,"used_percent":100.0*(1.0-remaining),"resets_at":reset});
+        if remaining == 1.0 && reset == 0 {
+            window["resets_at"] = Value::Null;
+            window["started"] = json!(false);
+        }
+        Ok(window)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn payload(rows: Value) -> Value {
+        json!({"status":"SUCCESS","command":{"name":"usage","data":{
+            "groups":[{"name":"Gemini Models","buckets":rows}]
+        }}})
+    }
+
+    #[test]
+    fn disabled_and_unstarted_windows_keep_distinct_meanings() {
+        let limits=normalize(&payload(json!([
+            {"id":"gemini-5h","window":"5h","disabled":true,"remaining_fraction":0.97},
+            {"id":"gemini-weekly","window":"weekly","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}
+        ]))).unwrap();
+        assert_eq!(limits[0]["id"], SUBSCRIPTION);
+        assert_eq!(limits[0]["disabled_windows"], json!(["gemini-5h"]));
+        assert!(limits[0]["primary"].is_null());
+        assert_eq!(limits[0]["secondary"]["started"], false);
+        assert!(limits[0]["secondary"]["resets_at"].is_null());
+    }
+
+    #[test]
+    fn malformed_additional_windows_cannot_disappear_from_an_auto_score() {
+        let valid = json!({"id":"gemini-5h","window":"5h","remaining_fraction":0.9,"reset_time":"2026-01-01T02:00:00Z"});
+        for other in [
+            valid.clone(),
+            Value::Null,
+            json!({"id":"gemini-weekly","window":"weekly","remaining_fraction":1}),
+            json!({"id":"gemini-weekly","window":"weekly","remaining_fraction":1.1,"reset_time":"2026-01-01T02:00:00Z"}),
+            json!({"id":"other","window":"unrecognized","remaining_fraction":1}),
+        ] {
+            assert!(normalize(&payload(json!([valid, other]))).is_err());
+        }
+    }
+}

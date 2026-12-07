@@ -621,9 +621,28 @@ Credentials stay in memory and are not included in reports, logs, or receipts; J
 
 Claude documents [`CLAUDE_CONFIG_DIR`](https://code.claude.com/docs/en/env-vars) as its configuration-directory override. This launcher provides home selection; `scripts/jig claude resume SESSION_ID` finds the home that holds a conversation, and Claude's own `--resume` and `--continue` options can still be forwarded to a selected home.
 
+## Antigravity homes
+
+`jig agy launch` opens the shared home picker. `default` launches the native Antigravity login in `~/.gemini`. For a separate login, select an existing `~/.config/agy-profiles/NAME` or `~/.gemini-NAME` directory. Jig also accepts absolute paths, `~/…`, and explicit relative paths such as `./profile`. If both conventions match a bare name, pass the path. Set `JIG_AGY_BIN` to select the Antigravity executable.
+
+```sh
+mkdir -p -m 700 ~/.config/agy-profiles/work
+jig agy launch work                    # sign in through agy on first use
+jig agy homes --usage
+jig agy launch --auto --dry-run --json
+jig agy launch work -- -p "Review the changes"
+jig agy resume SESSION_ID --home work
+```
+
+Jig discovers directories without reading credentials. Alternate launches use `--gemini_dir=<absolute root>`, `--app_data_dir=antigravity-cli`, and `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`. Antigravity owns the credential file in that profile. Use Jig's HOME argument to select the profile for both inspection and launch. The native default keeps the caller's authentication environment. Jig removes `ANTIGRAVITY_GEMINI_DIR` and `ANTIGRAVITY_APP_DATA_DIR` from its child processes because Antigravity subcommands interpret them inconsistently. The launch inherits the invocation directory and terminal. Arguments after `--` retain their native boundaries.
+
+Alternate launches check for agy 1.5.16 or later, which supports forced file login. Quota inspection requires agy 1.5.22 or later. Jig reads quotas with `agy usage --json`. The picker loads it in the background. `--auto` compares the most constrained window across all reported model pools, including Gemini and third-party models. A full window with an epoch-zero reset has yet to start. Jig compares active windows. A pool with only disabled windows has no usable quota reading and makes the home ineligible. Signed-out accounts and unavailable or malformed readings are also ineligible. The usage command reports model pools and reset times. Account email and plan capacity are unknown, so a fleet forecast can be unavailable.
+
+`jig agy resume SESSION_ID` finds the local conversation by checking `antigravity-cli/conversations/SESSION_ID.db` under each discovered root. Jig passes the normalized UUID to `agy --conversation`. Duplicate matches or incomplete coverage require `--home`. Use `--home` for directories outside discovery. Both launch and resume accept `--dry-run --json`. Refresh an existing repository's generated launcher with `scripts/jig update --recopy` after upgrading its runtime.
+
 ## Automatic home selection
 
-Use `jig codex launch --auto` or `jig claude launch --auto` to select a home
+Use `jig codex launch --auto`, `jig claude launch --auto`, or `jig agy launch --auto` to select a home
 without a picker, login, or waiting on a Keychain prompt. `--auto` conflicts
 with an explicit HOME. Choose only among homes you are willing to use for the
 task: this first version considers every discovered home, including the current
@@ -690,14 +709,16 @@ For new sessions, an interactive shell alias can be convenient:
 ```sh
 alias codex='jig codex launch --auto --'
 alias claude='jig claude launch --auto --'
+alias agy='jig agy launch --auto --'
 ```
 
 Use a globally installed `jig` on PATH. Agent subprocesses should invoke Jig
 explicitly because they generally do not inherit shell aliases. This is not a
 complete replacement for every native subcommand: use a fixed home for login,
-logout, configuration changes, and continue/resume, or `jig codex resume ID` and
-`jig claude resume ID` for session-home lookup. A wrapper executable must set
-`JIG_CODEX_BIN` or `JIG_CLAUDE_BIN` to the real binary to prevent recursion.
+logout, configuration changes, and continue/resume, or use `jig codex resume ID`,
+`jig claude resume ID`, or `jig agy resume ID` to find the owning home. A wrapper
+executable must set the corresponding `JIG_CODEX_BIN`, `JIG_CLAUDE_BIN`, or
+`JIG_AGY_BIN` to the real binary to prevent recursion.
 Automatic selection does not retry a started session, reserve capacity for
 concurrent launches, or cache usage between invocations.
 

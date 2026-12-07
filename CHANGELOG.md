@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added `jig agy homes`, `launch`, and `resume` for Antigravity, including quota inspection, a profile picker, and automatic selection.
+
 ## v0.9.4 - 2026-12-03
 
 ### Fixed
