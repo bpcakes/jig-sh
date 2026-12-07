@@ -1,0 +1,176 @@
+use super::*;
+use std::ffi::OsString;
+use std::os::unix::ffi::OsStringExt;
+
+#[test]
+fn ambient_authentication_requires_an_explicit_profile_for_launch() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    stub(root, "#!/bin/sh\ntouch spawned\n");
+    for (key, value) in [("AGY_ADC_AUTH", "true"), ("GEMINI_API_KEY", "example")] {
+        let output = jig(root)
+            .env(key, value)
+            .args(["launch", "--auto", "--dry-run", "--json"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let diagnostic = String::from_utf8(output.stdout).unwrap();
+        assert!(diagnostic.contains(key) && diagnostic.contains("pass HOME explicitly"));
+        assert!(!root.join("spawned").exists());
+        let explicit = jig(root)
+            .env(key, value)
+            .args(["launch", "default", "--dry-run", "--json"])
+            .output()
+            .unwrap();
+        assert_eq!(report(explicit)["default_config"], true);
+    }
+}
+
+#[test]
+fn native_and_file_login_keep_separate_identities_at_the_same_directory() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    let work = root.join(".config/agy-profiles/work");
+    fs::create_dir_all(&work).unwrap();
+    symlink(&work, root.join(".gemini")).unwrap();
+    symlink(&work, root.join(".gemini-another-name")).unwrap();
+    let homes = report(jig(root).args(["homes", "--json"]).output().unwrap());
+    let rows = homes["homes"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["default_config"], true);
+    assert_eq!(rows[1]["default_config"], false);
+    for (name, native) in [
+        ("default", true),
+        ("~/.gemini", true),
+        ("work", false),
+        ("~/.config/agy-profiles/work", false),
+        ("another-name", false),
+    ] {
+        let launch = report(
+            jig(root)
+                .args(["launch", name, "--dry-run", "--json"])
+                .output()
+                .unwrap(),
+        );
+        assert_eq!(launch["default_config"], native);
+        assert_eq!(launch["args"].as_array().unwrap().is_empty(), native);
+    }
+    let conversations = work.join("antigravity-cli/conversations");
+    fs::create_dir_all(&conversations).unwrap();
+    fs::write(conversations.join(format!("{SESSION}.db")), b"fixture").unwrap();
+    let lookup = jig(root)
+        .args(["resume", SESSION, "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(!lookup.status.success());
+    assert!(String::from_utf8_lossy(&lookup.stderr).contains("multiple homes"));
+    // The alternate must still run the forced-file-login version check.
+    stub(
+        root,
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 1.5.15; else echo native; fi\n",
+    );
+    let output = jig(root).args(["launch", "work"]).output().unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("1.5.16"));
+    assert_eq!(
+        jig(root)
+            .args(["launch", "default"])
+            .output()
+            .unwrap()
+            .stdout,
+        b"native\n"
+    );
+}
+
+#[test]
+fn names_that_match_native_aliases_round_trip_through_listing_launch_and_resume() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    for alias in ["agy", "default"] {
+        fs::create_dir_all(root.join(".config/agy-profiles").join(alias)).unwrap();
+    }
+    let homes = report(jig(root).args(["homes", "--json"]).output().unwrap());
+    let rows = homes["homes"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    for row in rows {
+        let name = row["name"].as_str().unwrap();
+        for args in [
+            vec!["launch", name],
+            vec!["resume", SESSION, "--home", name],
+        ] {
+            let launch = report(
+                jig(root)
+                    .args(args)
+                    .args(["--dry-run", "--json"])
+                    .output()
+                    .unwrap(),
+            );
+            assert_eq!(launch["default_config"], row["default_config"]);
+            assert_eq!(launch["home"], row["path"]);
+        }
+    }
+    for alias in ["agy", "default"] {
+        let launch = report(
+            jig(root)
+                .args(["launch", alias, "--dry-run", "--json"])
+                .output()
+                .unwrap(),
+        );
+        assert_eq!(launch["default_config"], true);
+    }
+}
+
+#[test]
+fn routing_flags_are_reserved_and_literal_option_values_are_preserved() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    fs::create_dir(root.join(".gemini-work")).unwrap();
+    stub(root, "#!/bin/sh\ntouch spawned\n");
+    for args in [
+        vec!["launch", "default"],
+        vec!["launch", "work"],
+        vec!["resume", SESSION, "--home", "work"],
+    ] {
+        for forwarded in [
+            vec!["--gemini_dir=example"],
+            vec!["-gemini_dir", "example"],
+            vec!["--app_data_dir", "example"],
+            vec!["-app_data_dir=example"],
+            vec!["-p", "--", "--gemini_dir=example"],
+        ] {
+            let output = jig(root)
+                .args(&args)
+                .arg("--")
+                .args(forwarded)
+                .output()
+                .unwrap();
+            assert!(!output.status.success());
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains("select the profile with HOME")
+            );
+            assert!(!root.join("spawned").exists());
+        }
+    }
+    let output = jig(root)
+        .args(["launch", "default", "--dry-run", "--json", "--"])
+        .arg(OsString::from_vec(b"--gemini_dir=\xff".to_vec()))
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let literal = [
+        "-p",
+        "--gemini_dir=example",
+        "--model",
+        "example",
+        "--",
+        "--app_data_dir=example",
+    ];
+    let parsed = report(
+        jig(root)
+            .args(["launch", "default", "--dry-run", "--json", "--"])
+            .args(literal)
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(parsed["args"], json!(literal));
+}

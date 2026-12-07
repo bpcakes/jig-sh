@@ -116,18 +116,16 @@ fn select<P: AgentProvider>(provider: &P) -> Result<Option<P::Home>> {
             P::METADATA.command
         ),
     )?;
-    select_with(provider, |entries, source, warnings| {
-        super::home_picker::supervise(|cancelled| {
-            jig_agents_tui::select_provider_with_cancellation(
-                &format!("{} Home Picker", P::METADATA.name),
-                &command,
-                entries,
-                warnings,
-                source,
-                P::METADATA.subscription_bucket,
-                cancelled,
-            )
-        })
+    select_with(provider, |entries, source, warnings, cancelled| {
+        jig_agents_tui::select_provider_with_cancellation(
+            &format!("{} Home Picker", P::METADATA.name),
+            &command,
+            entries,
+            warnings,
+            source,
+            P::METADATA.subscription_bucket,
+            cancelled,
+        )
     })
 }
 
@@ -137,42 +135,46 @@ fn select_with<P: AgentProvider>(
         Vec<ConfigurationHome>,
         Option<PickerInspection>,
         Vec<String>,
+        Box<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<Option<usize>>,
 ) -> Result<Option<P::Home>> {
-    let Discovery {
-        choices,
-        warnings,
-        inspection,
-    } = provider.discover(InspectionMode::Interactive)?;
-    let (selections, entries): (Vec<_>, Vec<_>) = choices
-        .into_iter()
-        .map(|choice| {
-            (
-                choice.selection,
-                ConfigurationHome {
-                    home: Home {
-                        path: choice.path,
-                        name: choice.name,
-                        current: choice.current,
+    super::home_picker::supervise(|cancelled| {
+        let Discovery {
+            choices,
+            warnings,
+            inspection,
+        } = provider.discover_with_cancellation(InspectionMode::Interactive, &cancelled)?;
+        let (selections, entries): (Vec<_>, Vec<_>) = choices
+            .into_iter()
+            .map(|choice| {
+                (
+                    choice.selection,
+                    ConfigurationHome {
+                        home: Home {
+                            path: choice.path,
+                            name: choice.name,
+                            current: choice.current,
+                        },
+                        details: choice.details,
                     },
-                    details: choice.details,
-                },
-            )
-        })
-        .unzip();
-    let selected = pick(
-        entries,
-        inspection.map(|source| PickerInspection { source }),
-        warnings,
-    )?;
-    selected
-        .map(|index| {
-            let home = selections
-                .get(index)
-                .context("Home picker returned an unknown configuration")?;
-            provider.revalidate(home)
-        })
-        .transpose()
+                )
+            })
+            .unzip();
+        let selected = pick(
+            entries,
+            inspection.map(|source| PickerInspection { source }),
+            warnings,
+            cancelled,
+        )?;
+        selected
+            .map(|index| {
+                let home = selections
+                    .get(index)
+                    .context("Home picker returned an unknown configuration")?;
+                provider.revalidate(home)
+            })
+            .transpose()
+    })
 }
 
 struct PickerInspection {

@@ -11,7 +11,7 @@ use jig_tui::sanitize_text;
 use super::Agy;
 use crate::agent_provider::AgentProvider;
 use crate::home_paths::{
-    canonical_key, expand_tilde_path, home_name, is_bare_home_name, prefixed_home,
+    canonical_key, expand_tilde_path, home_name, is_bare_home_name, prefixed_home, same_path,
 };
 
 pub(super) const APP_DIR: &str = "antigravity-cli";
@@ -62,6 +62,10 @@ fn user_root() -> Result<PathBuf> {
     dirs::home_dir().context("Could not determine the user home directory")
 }
 
+fn native_alias(input: &Path) -> bool {
+    input == Path::new("default") || input == Path::new("agy")
+}
+
 fn existing_directory(path: &Path) -> Result<bool> {
     match fs::metadata(path) {
         Ok(meta) => Ok(meta.is_dir()),
@@ -79,7 +83,7 @@ pub(super) fn resolve(input: &Path) -> Result<Home> {
         !input.as_os_str().is_empty(),
         "Antigravity home must not be empty"
     );
-    let path = if input == Path::new("default") || input == Path::new("agy") {
+    let path = if native_alias(input) {
         default.clone()
     } else if is_bare_home_name(input) && input != Path::new("~") {
         let conventional = prefixed_home(&root, input.as_os_str(), "gemini-");
@@ -102,10 +106,14 @@ pub(super) fn resolve(input: &Path) -> Result<Home> {
     } else {
         expand_tilde_path(input, &root).unwrap_or_else(|| input.to_path_buf())
     };
-    let path = canonical_key(&std::path::absolute(path)?);
+    // Resolve the parent only when identifying the native spelling. Following
+    // the final symlink here would turn a named file login into a keyring login.
+    let path = std::path::absolute(path)?;
+    let native = path.file_name() == default.file_name()
+        && path.parent().is_some_and(|parent| same_path(parent, &root));
     Home {
-        native: path == canonical_key(&default),
-        path,
+        native,
+        path: canonical_key(&path),
     }
     .validate()
 }
@@ -116,8 +124,16 @@ pub(super) struct Homes {
     pub complete: bool,
 }
 
-pub(super) fn discover() -> Result<Homes> {
-    let root = user_root()?;
+pub(super) fn discover(cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Homes> {
+    discover_in(&user_root()?, cancelled)
+}
+
+fn discover_in(root: &Path, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Homes> {
+    let check = || -> Result<()> {
+        anyhow::ensure!(!cancelled(), "Antigravity home discovery was cancelled");
+        Ok(())
+    };
+    check()?;
     let default = canonical_key(&root.join(".gemini"));
     let mut homes = Homes {
         entries: vec![(
@@ -130,6 +146,7 @@ pub(super) fn discover() -> Result<Homes> {
         warnings: Vec::new(),
         complete: true,
     };
+    check()?;
     match fs::metadata(&default) {
         Ok(meta) if !meta.is_dir() => homes.warnings.push(format!(
             "Antigravity home is not a directory: {}",
@@ -139,10 +156,12 @@ pub(super) fn discover() -> Result<Homes> {
         _ => {}
     }
     let mut paths = Vec::new();
-    for (parent, conventional) in [(&root, true), (&root.join(".config/agy-profiles"), false)] {
+    for (parent, conventional) in [(root, true), (&root.join(".config/agy-profiles"), false)] {
+        check()?;
         match fs::read_dir(parent) {
             Ok(entries) => {
                 for entry in entries {
+                    check()?;
                     match entry {
                         Ok(e)
                             if !conventional
@@ -159,35 +178,49 @@ pub(super) fn discover() -> Result<Homes> {
             Err(e) => homes.warn(parent, &e),
         }
     }
+    check()?;
     paths.sort();
-    let mut seen = HashSet::from([default]);
+    // The native login is already present. Only alternate file logins share
+    // this set, even when the native and an alternate directory coincide.
+    let mut seen = HashSet::new();
     for path in paths {
+        check()?;
         match fs::metadata(&path) {
-            Ok(meta) if meta.is_dir() => match path.canonicalize() {
-                Ok(key) if seen.insert(key.clone()) => {
-                    let name = if path.parent() == Some(&root) {
-                        home_name(&path)
-                    } else {
-                        path.file_name()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .into_owned()
-                    };
-                    homes.entries.push((
-                        name,
-                        Home {
-                            path: key,
-                            native: false,
-                        },
-                    ));
-                }
-                Ok(_) => {}
-                Err(e) => homes.warn(&path, &e),
-            },
-            Ok(_) => {}
-            Err(e) => homes.warn(&path, &e),
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => continue,
+            Err(error) => {
+                homes.warn(&path, &error);
+                continue;
+            }
         }
+        check()?;
+        let key = match path.canonicalize() {
+            Ok(key) => key,
+            Err(error) => {
+                homes.warn(&path, &error);
+                continue;
+            }
+        };
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+        let filename = path.file_name().unwrap_or_default();
+        let name = if path.parent() == Some(root) {
+            home_name(&path)
+        } else if native_alias(Path::new(filename)) {
+            path.to_string_lossy().into_owned()
+        } else {
+            filename.to_string_lossy().into_owned()
+        };
+        homes.entries.push((
+            name,
+            Home {
+                path: key,
+                native: false,
+            },
+        ));
     }
+    check()?;
     Ok(homes)
 }
 
@@ -196,5 +229,51 @@ impl Homes {
         self.complete &= matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory);
         self.warnings
             .push(format!("Could not inspect {}: {error}", display(path)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn cancellation_interrupts_an_in_progress_directory_scan() {
+        let root = tempfile::tempdir().unwrap();
+        for n in 0..20 {
+            // These are not candidates. Only polling during enumeration can
+            // observe cancellation before this scan completes.
+            fs::create_dir(root.path().join(format!("example-{n}"))).unwrap();
+        }
+        let polls = AtomicUsize::new(0);
+        let cancelled = || polls.fetch_add(1, Ordering::Relaxed) == 10;
+        let error = discover_in(root.path(), &cancelled).err().unwrap();
+        assert!(error.to_string().contains("cancelled"));
+        assert_eq!(polls.into_inner(), 11);
+    }
+
+    #[test]
+    fn pre_cancelled_quota_and_resume_stop_before_inspection() {
+        use crate::agent_provider::SessionProvider;
+        let mut no_progress = |_, _| panic!("inspection started after cancellation");
+        let usage = Agy.homes_report(true, &|| true, &mut no_progress);
+        let lookup = Agy.resolve_session(
+            "12345678-1234-4321-8765-123456789abc",
+            &|| true,
+            &mut no_progress,
+        );
+        assert!(
+            usage
+                .unwrap_err()
+                .to_string()
+                .contains("discovery was cancelled")
+        );
+        assert!(
+            lookup
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("discovery was cancelled")
+        );
     }
 }

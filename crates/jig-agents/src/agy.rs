@@ -10,6 +10,7 @@ use crate::agent_provider::{
     PreparedLaunch, SessionProvider,
 };
 
+mod arguments;
 mod home;
 mod resume;
 mod usage;
@@ -37,8 +38,24 @@ impl AgentProvider for Agy {
         home::resolve(input)
     }
 
-    fn discover(&self, _mode: InspectionMode) -> Result<Discovery<Home>> {
-        let homes = home::discover()?;
+    fn discover(&self, mode: InspectionMode) -> Result<Discovery<Home>> {
+        self.discover_with_cancellation(mode, &|| false)
+    }
+
+    fn discover_with_cancellation(
+        &self,
+        mode: InspectionMode,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<Discovery<Home>> {
+        if mode == InspectionMode::Headless {
+            for key in ["AGY_ADC_AUTH", "GEMINI_API_KEY"] {
+                anyhow::ensure!(
+                    !std::env::var_os(key).is_some_and(|value| !value.is_empty()),
+                    "Automatic subscription selection is unavailable while {key} is set; pass HOME explicitly"
+                );
+            }
+        }
+        let homes = home::discover(cancelled)?;
         let inspection = usage::Inspection(homes.entries.iter().map(|(_, h)| h.clone()).collect());
         let choices = homes
             .entries
@@ -71,6 +88,7 @@ impl AgentProvider for Agy {
     }
 
     fn prepare(&self, home: &Home, args: &[OsString]) -> Result<PreparedLaunch> {
+        arguments::validate(args)?;
         let mut command = home.command();
         command.args(args);
         let bin = command.get_program();
@@ -109,7 +127,7 @@ impl AgentProvider for Agy {
         cancelled: &(dyn Fn() -> bool + Sync),
         progress: &mut dyn FnMut(usize, usize),
     ) -> Result<Value> {
-        let homes = home::discover()?;
+        let homes = home::discover(cancelled)?;
         let mut rows: Vec<_> = homes
             .entries
             .iter()

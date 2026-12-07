@@ -45,7 +45,7 @@ fn select_with_timeout<P: AgentProvider>(
         choices,
         warnings,
         inspection,
-    } = provider.discover(InspectionMode::Headless)?;
+    } = provider.discover_with_cancellation(InspectionMode::Headless, cancelled)?;
     let inspection = inspection.context("This provider does not support usage inspection")?;
     let started = Instant::now();
     let stopped = || cancelled() || started.elapsed() >= timeout;

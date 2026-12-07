@@ -195,11 +195,12 @@ impl Bucket {
         let reset = self
             .reset_time
             .as_deref()
-            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-            .map(|t| t.timestamp())
-            .ok_or("Invalid Antigravity reset time")?;
+            .map(DateTime::parse_from_rfc3339)
+            .transpose()
+            .map_err(|_| "Invalid Antigravity reset time")?
+            .map(|t| t.timestamp());
         let mut window = json!({"duration_minutes":minutes,"used_percent":100.0*(1.0-remaining),"resets_at":reset});
-        if remaining == 1.0 && reset == 0 {
+        if remaining == 1.0 && reset == Some(0) {
             window["resets_at"] = Value::Null;
             window["started"] = json!(false);
         }
@@ -231,12 +232,30 @@ mod tests {
     }
 
     #[test]
+    fn known_balance_without_a_reset_does_not_infer_an_unstarted_window() {
+        for remaining in [1.0, 0.75] {
+            for reset in [None, Some(Value::Null)] {
+                let mut bucket =
+                    json!({"id":"gemini-5h","window":"5h","remaining_fraction":remaining});
+                if let Some(reset) = reset {
+                    bucket["reset_time"] = reset;
+                }
+                let limits = normalize(&payload(json!([bucket]))).unwrap();
+                let window = &limits[0]["primary"];
+                assert_eq!(window["used_percent"], 100.0 * (1.0 - remaining));
+                assert_eq!(window.get("resets_at"), Some(&Value::Null));
+                assert!(window.get("started").is_none());
+            }
+        }
+    }
+
+    #[test]
     fn malformed_additional_windows_cannot_disappear_from_an_auto_score() {
         let valid = json!({"id":"gemini-5h","window":"5h","remaining_fraction":0.9,"reset_time":"2026-01-01T02:00:00Z"});
         for other in [
             valid.clone(),
             Value::Null,
-            json!({"id":"gemini-weekly","window":"weekly","remaining_fraction":1}),
+            json!({"id":"gemini-weekly","window":"weekly","remaining_fraction":1,"reset_time":"invalid"}),
             json!({"id":"gemini-weekly","window":"weekly","remaining_fraction":1.1,"reset_time":"2026-01-01T02:00:00Z"}),
             json!({"id":"other","window":"unrecognized","remaining_fraction":1}),
         ] {

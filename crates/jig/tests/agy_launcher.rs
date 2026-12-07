@@ -1,5 +1,7 @@
 #![cfg(unix)]
 
+#[path = "agy_launcher/profile_routing.rs"]
+mod profile_routing;
 mod support;
 
 use std::fs;
@@ -172,7 +174,7 @@ case "$1" in
 esac
 if [ "$1" = usage ]; then
   [ "$2" = "--json" ] || exit 83
-  printf '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}]},{"name":"Third-party","buckets":[{"id":"3p-5h","window":"5h","remaining_fraction":%s,"reset_time":"%s"}]}]}}}\n' "$remaining" "${EXAMPLE_RESET}"
+  printf '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":1}]},{"name":"Third-party","buckets":[{"id":"3p-5h","window":"5h","remaining_fraction":%s,"reset_time":"%s"}]}]}}}\n' "$remaining" "${EXAMPLE_RESET}"
   exit 0
 fi
 printf '%s\n' "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" "$#"

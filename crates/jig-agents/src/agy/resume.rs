@@ -15,7 +15,7 @@ pub(super) fn lookup(
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<Home> {
     let id = normalize_session_id(session)?;
-    let homes = discover()?;
+    let homes = discover(cancelled)?;
     let total = homes.entries.len();
     let mut complete = homes.complete;
     let mut warnings = homes.warnings;

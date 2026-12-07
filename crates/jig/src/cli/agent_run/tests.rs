@@ -159,7 +159,7 @@ fn capabilities_and_json_preflight_prevent_provider_work() {
 fn third_provider_selection_preserves_same_path_modes_and_revalidates_selected_identity() {
     let provider = ExampleProvider::default();
     for index in [0, 1] {
-        let home = select_with(&provider, |entries, source, warnings| {
+        let home = select_with(&provider, |entries, source, warnings, _| {
             assert!(source.is_none());
             assert_eq!(entries[0].home.path, entries[1].home.path);
             assert_ne!(entries[0].home.name, entries[1].home.name);
@@ -187,11 +187,11 @@ fn third_provider_selection_preserves_same_path_modes_and_revalidates_selected_i
 fn cancellation_and_invalid_picker_indices_never_prepare_a_launch() {
     let provider = ExampleProvider::default();
     assert!(
-        select_with(&provider, |_, _, _| Ok(None))
+        select_with(&provider, |_, _, _, _| Ok(None))
             .unwrap()
             .is_none()
     );
-    assert!(select_with(&provider, |_, _, _| Ok(Some(42))).is_err());
+    assert!(select_with(&provider, |_, _, _, _| Ok(Some(42))).is_err());
     assert_eq!(*provider.calls.borrow(), ["discover", "discover"]);
 }
 

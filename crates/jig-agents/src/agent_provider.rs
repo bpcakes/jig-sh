@@ -74,6 +74,13 @@ pub trait AgentProvider {
 
     fn resolve(&self, input: &Path) -> Result<Self::Home>;
     fn discover(&self, mode: InspectionMode) -> Result<Discovery<Self::Home>>;
+    fn discover_with_cancellation(
+        &self,
+        mode: InspectionMode,
+        _cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<Discovery<Self::Home>> {
+        self.discover(mode)
+    }
     /// Recheck a choice after the interactive wait, retaining provider-specific modes.
     fn revalidate(&self, home: &Self::Home) -> Result<Self::Home>;
     /// Prepare exact argv/environment and a display-only report without spawning or reading auth.
