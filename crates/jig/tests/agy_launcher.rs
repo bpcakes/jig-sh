@@ -184,9 +184,11 @@ case "$1" in
 esac
 if [ "$1" = usage ]; then
   [ "$2" = "--json" ] || exit 83
+  [ "$AGY_CLI_DISABLE_AUTO_UPDATE" = true ] || exit 84
   printf '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":1}]},{"name":"Third-party","buckets":[{"id":"3p-5h","window":"5h","remaining_fraction":%s,"reset_time":"%s"}]}]}}}\n' "$remaining" "${EXAMPLE_RESET}"
   exit 0
 fi
+[ "$AGY_CLI_DISABLE_AUTO_UPDATE" = false ] || exit 85
 printf '%s\n' "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" "$#"
 printf '<%s>\n' "$@"
 pwd -P
@@ -197,6 +199,7 @@ exit 37
         let mut cmd = jig(root);
         let reset = chrono::Utc::now() + chrono::Duration::minutes(30);
         cmd.env("EXAMPLE_RESET", reset.to_rfc3339());
+        cmd.env("AGY_CLI_DISABLE_AUTO_UPDATE", "false");
         cmd
     };
     let value = report(
@@ -223,6 +226,51 @@ exit 37
         )
     );
     assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn count_only_quota_is_reported_with_other_pools_and_excluded_from_auto_scoring() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    let payload = json!({"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+        {"name":"Gemini","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":0.25}]},
+        {"name":"Example pool","buckets":[{"id":"example-weekly","window":"weekly","remaining_amount":0,
+            "reset_time":"2030-01-01T00:00:00Z"}]}
+    ]}}});
+    fs::write(root.join("quota.json"), payload.to_string()).unwrap();
+    stub(
+        root,
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 1.5.25; else cat quota.json; fi\n",
+    );
+    let listing = report(
+        jig(root)
+            .args(["homes", "--usage", "--json"])
+            .output()
+            .unwrap(),
+    );
+    let home = &listing["homes"][0];
+    assert_eq!(listing["outcome"], "complete");
+    assert_eq!(home["status"], "authenticated");
+    assert_eq!(home["rate_limits"][0]["primary"]["used_percent"], 75.0);
+    let window = &home["rate_limits"][1]["secondary"];
+    assert_eq!(window["remaining_amount"], 0);
+    assert_eq!(window.get("used_percent"), Some(&Value::Null));
+    assert_eq!(window["resets_at"], 1_893_456_000);
+    let output = jig(root).args(["homes", "--usage"]).output().unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("25% left") && text.contains("Example pool: 0 left"));
+    let output = jig(root)
+        .args(["launch", "--auto", "--dry-run", "--json"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let decision: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(decision["error"]["kind"], "no_eligible_home");
+    assert_eq!(
+        decision["selection"]["candidates"][0]["assessment"]["reason"],
+        "usage_unavailable"
+    );
 }
 
 #[test]

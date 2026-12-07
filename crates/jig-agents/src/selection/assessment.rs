@@ -97,6 +97,9 @@ fn assess_windows(
             if window["invalid"] == true {
                 return Err(Reason::InvalidUsage);
             }
+            if window["used_percent"].is_null() && window["remaining_amount"].is_i64() {
+                return Err(Reason::UsageUnavailable);
+            }
             let used = window["used_percent"]
                 .as_f64()
                 .filter(|used| used.is_finite() && *used >= 0.0)

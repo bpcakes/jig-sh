@@ -151,7 +151,15 @@ fn resume_rejects_subcommands_but_accepts_their_names_as_option_values() {
         assert!(!output.status.success());
         assert!(String::from_utf8_lossy(&output.stdout).contains("Native Antigravity subcommands"));
     }
-    let native = ["--model", "conversations", "-p", "mcp", "--agent=usage"];
+    let native = [
+        "--model",
+        "conversations",
+        "-p",
+        "mcp",
+        "--agent=usage",
+        "--remote-control-name",
+        "usage",
+    ];
     let result = report(
         jig(root)
             .args([

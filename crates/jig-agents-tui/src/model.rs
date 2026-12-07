@@ -459,6 +459,7 @@ impl RateLimitBucket {
 #[derive(Clone, Debug)]
 pub(crate) struct RateLimitWindow {
     pub(crate) used_percent: Option<f64>,
+    remaining_amount: Option<i64>,
     pub(crate) duration_minutes: Option<u64>,
     pub(crate) resets_at: Option<i64>,
     /// The provider reported that this window has not started: it has no reset yet, and its
@@ -471,6 +472,7 @@ impl RateLimitWindow {
         value.as_object()?;
         Some(Self {
             used_percent: value.get("used_percent").and_then(Value::as_f64),
+            remaining_amount: value.get("remaining_amount").and_then(Value::as_i64),
             duration_minutes: value.get("duration_minutes").and_then(Value::as_u64),
             resets_at: value.get("resets_at").and_then(Value::as_i64),
             not_started: value.get("started").and_then(Value::as_bool) == Some(false),
@@ -479,16 +481,15 @@ impl RateLimitWindow {
 
     /// Used and remaining quota, for a line whose label already names the window.
     pub(crate) fn usage_amounts(&self) -> String {
-        self.valid_used_percent().map_or_else(
-            || "usage unavailable".into(),
-            |used| {
-                format!(
-                    "{} used · {} left",
-                    format_percent(used),
-                    format_percent(remaining_percent(used))
-                )
-            },
-        )
+        match (self.valid_used_percent(), self.remaining_amount) {
+            (Some(used), _) => format!(
+                "{} used · {} left",
+                format_percent(used),
+                format_percent(remaining_percent(used))
+            ),
+            (_, Some(count)) => format!("{count} left"),
+            _ => "usage unavailable".into(),
+        }
     }
 
     pub(crate) fn usage_detail(&self) -> String {
@@ -571,7 +572,7 @@ impl RateLimitWindow {
     }
 
     fn has_usage_sample(&self) -> bool {
-        self.valid_used_percent().is_some()
+        self.valid_used_percent().is_some() || self.remaining_amount.is_some()
     }
 }
 

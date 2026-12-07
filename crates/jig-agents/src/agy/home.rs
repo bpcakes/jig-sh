@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, OnceLock};
@@ -30,7 +30,23 @@ pub struct Home {
     pub(super) native: bool,
     // Keep an open handle so a removed directory's identity cannot be recycled.
     // The first observation of a newly created native home is shared with the picker.
-    directory: Arc<OnceLock<Dir>>,
+    directory: Arc<OnceLock<Directory>>,
+}
+
+struct Directory {
+    _handle: Dir,
+    identity: (u64, u64),
+}
+
+impl Directory {
+    fn open(target: &Path) -> io::Result<Self> {
+        let handle = Dir::open_ambient_dir(target, cap_std::ambient_authority())?;
+        let meta = handle.dir_metadata()?;
+        Ok(Self {
+            _handle: handle,
+            identity: (meta.dev(), meta.ino()),
+        })
+    }
 }
 
 impl Home {
@@ -51,14 +67,30 @@ impl Home {
         command
     }
 
-    fn observe(path: &Path, native: bool) -> std::io::Result<Self> {
+    fn observe(path: &Path, native: bool) -> io::Result<Self> {
         let (target, dir) = open_home(path, native)?;
+        // agy treats backslashes as separators even on Unix. The native
+        // default uses HOME's spelling, while --gemini_dir uses the target.
+        let route = if native { path } else { &target };
+        if cfg!(unix) && route.as_os_str().as_encoded_bytes().contains(&b'\\') {
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "Antigravity interprets backslashes in profile paths as directory separators",
+            ));
+        }
         Ok(Self {
             path: path.to_owned(),
             native,
             target,
             directory: Arc::new(dir.map(OnceLock::from).unwrap_or_default()),
         })
+    }
+
+    fn file_login_identity(&self) -> (u64, u64) {
+        self.directory
+            .get()
+            .expect("file logins require an existing directory")
+            .identity
     }
 
     pub(super) fn validate(&self) -> Result<Self> {
@@ -71,12 +103,9 @@ impl Home {
         let (target, current) = open_home(&self.path, self.native).with_context(changed)?;
         anyhow::ensure!(target == self.target, changed());
         if let Some(dir) = current {
-            let current = dir.dir_metadata()?;
-            let observed = self.directory.get_or_init(|| dir).dir_metadata()?;
-            anyhow::ensure!(
-                (current.dev(), current.ino()) == (observed.dev(), observed.ino()),
-                changed()
-            );
+            let identity = dir.identity;
+            let observed = self.directory.get_or_init(|| dir);
+            anyhow::ensure!(identity == observed.identity, changed());
         } else {
             anyhow::ensure!(self.directory.get().is_none(), changed());
         }
@@ -84,10 +113,10 @@ impl Home {
     }
 }
 
-fn open_home(path: &Path, native: bool) -> std::io::Result<(PathBuf, Option<Dir>)> {
+fn open_home(path: &Path, native: bool) -> io::Result<(PathBuf, Option<Directory>)> {
     match path.canonicalize() {
         Ok(target) => {
-            let dir = Dir::open_ambient_dir(&target, cap_std::ambient_authority())?;
+            let dir = Directory::open(&target)?;
             Ok((target, Some(dir)))
         }
         Err(e) if native && e.kind() == ErrorKind::NotFound => match path.symlink_metadata() {
@@ -123,11 +152,11 @@ fn native_alias(input: &Path) -> bool {
     input == Path::new("default") || input == Path::new("agy")
 }
 
-fn existing_directory(path: &Path) -> Result<bool> {
-    match fs::metadata(path) {
-        Ok(meta) => Ok(meta.is_dir()),
+fn existing_file_login(path: &Path) -> Result<Option<Home>> {
+    match Home::observe(path, false) {
+        Ok(home) => Ok(Some(home)),
         Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
-            Ok(false)
+            Ok(None)
         }
         Err(error) => Err(error).with_context(|| format!("Could not inspect {}", display(path))),
     }
@@ -145,21 +174,20 @@ pub(super) fn resolve(input: &Path) -> Result<Home> {
     } else if is_bare_home_name(input) && input != Path::new("~") {
         let conventional = prefixed_home(&root, input.as_os_str(), "gemini-");
         let profile = root.join(".config/agy-profiles").join(input);
-        match (
-            existing_directory(&conventional)?,
-            existing_directory(&profile)?,
+        return match (
+            existing_file_login(&conventional)?,
+            existing_file_login(&profile)?,
         ) {
-            (true, true) if canonical_key(&conventional) != canonical_key(&profile) => bail!(
+            (Some(a), Some(b)) if a.file_login_identity() != b.file_login_identity() => bail!(
                 "Ambiguous Antigravity home name '{}'; pass an explicit path",
                 display(input)
             ),
-            (true, _) => conventional,
-            (_, true) => profile,
+            (Some(home), _) | (None, Some(home)) => Ok(home),
             _ => bail!(
                 "Unknown Antigravity home '{}'; see `jig agy homes` or pass an existing path",
                 display(input)
             ),
-        }
+        };
     } else {
         expand_tilde_path(input, &root).unwrap_or_else(|| input.to_path_buf())
     };
@@ -168,8 +196,9 @@ pub(super) fn resolve(input: &Path) -> Result<Home> {
     let path = std::path::absolute(path)?;
     let native = path.file_name() == default.file_name()
         && path.parent().is_some_and(|parent| same_path(parent, &root));
-    Home::observe(&path, native)
-        .with_context(|| format!("Could not resolve Antigravity home {}", display(&path)))
+    let route = if native { &default } else { &path };
+    Home::observe(route, native)
+        .with_context(|| format!("Could not resolve Antigravity home {}", display(route)))
 }
 
 pub(super) struct Homes {
@@ -243,7 +272,7 @@ fn discover_in(root: &Path, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Hom
                 continue;
             }
         };
-        if !seen.insert(home.target.clone()) {
+        if !seen.insert(home.file_login_identity()) {
             continue;
         }
         let filename = path.file_name().unwrap_or_default();
@@ -272,6 +301,25 @@ impl Homes {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn file_login_identity_follows_the_directory_across_distinct_canonical_paths() {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join("first");
+        let second = root.path().join("second");
+        fs::create_dir(&first).unwrap();
+        let original = Home::observe(&first, false).unwrap();
+        fs::rename(&first, &second).unwrap();
+        let moved = Home::observe(&second, false).unwrap();
+        assert_ne!(original.target, moved.target);
+        assert_eq!(original.file_login_identity(), moved.file_login_identity());
+        fs::create_dir(&first).unwrap();
+        let replacement = Home::observe(&first, false).unwrap();
+        assert_ne!(
+            original.file_login_identity(),
+            replacement.file_login_identity()
+        );
+    }
 
     #[test]
     fn cancellation_interrupts_an_in_progress_directory_scan() {

@@ -140,6 +140,7 @@ fn takes_value(context: Context, name: &[u8]) -> Option<bool> {
             | b"output-format"
             | b"print-timeout"
             | b"project"
+            | b"remote-control-name"
             | b"settings" => Some(true),
             b"c"
             | b"continue"

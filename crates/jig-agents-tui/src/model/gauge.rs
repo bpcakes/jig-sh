@@ -103,6 +103,7 @@ mod tests {
         let remaining = (duration as f64 * (1.0 - elapsed_fraction)).round() as u64;
         RateLimitWindow {
             used_percent: used,
+            remaining_amount: None,
             duration_minutes: Some(10_080),
             resets_at: Some(i64::try_from(NOW + remaining).unwrap()),
             not_started: false,
@@ -137,6 +138,7 @@ mod tests {
         );
         let unknown_reset = RateLimitWindow {
             used_percent: Some(25.0),
+            remaining_amount: None,
             duration_minutes: Some(300),
             resets_at: None,
             not_started: false,

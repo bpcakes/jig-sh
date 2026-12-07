@@ -3,6 +3,67 @@ use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 
 #[test]
+fn backslashes_are_checked_on_the_path_that_agy_receives() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    let profiles = root.join(".config/agy-profiles");
+    let bad = profiles.join(r"team\west");
+    let safe = root.join("team/west");
+    fs::create_dir_all(&bad).unwrap();
+    fs::create_dir_all(&safe).unwrap();
+    symlink(&bad, profiles.join("alias")).unwrap();
+    symlink(&safe, profiles.join(r"safe\alias")).unwrap();
+    symlink(&bad, root.join(".gemini")).unwrap();
+    stub(
+        root,
+        r#"#!/bin/sh
+case "$1" in
+  --version) echo 1.5.25 ;;
+  *) echo "$1" >> probes; echo 'Please sign in' >&2; exit 1 ;;
+esac
+"#,
+    );
+    for selector in [r"team\west", "alias"] {
+        for args in [
+            vec!["launch", selector],
+            vec!["resume", SESSION, "--home", selector],
+        ] {
+            let output = jig(root)
+                .args(args)
+                .args(["--dry-run", "--json"])
+                .output()
+                .unwrap();
+            assert!(!output.status.success());
+            assert!(String::from_utf8_lossy(&output.stdout).contains("backslashes"));
+        }
+    }
+    assert!(!root.join("probes").exists());
+    let listing = report(
+        jig(root)
+            .args(["homes", "--usage", "--json"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(listing["outcome"], "partial");
+    assert_eq!(listing["warnings"].as_array().unwrap().len(), 2);
+    assert_eq!(listing["homes"].as_array().unwrap().len(), 2);
+    let probes = fs::read_to_string(root.join("probes")).unwrap();
+    assert_eq!(probes.lines().count(), 2);
+    assert!(probes.lines().any(|arg| arg == "usage"));
+    let safe_arg = format!("--gemini_dir={}", safe.canonicalize().unwrap().display());
+    assert!(probes.lines().any(|arg| arg == safe_arg));
+
+    let native_root = root.join(r"native\home");
+    fs::create_dir(&native_root).unwrap();
+    let output = jig(&native_root)
+        .args(["launch", "default", "--dry-run", "--json"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("backslashes"));
+}
+
+#[test]
 fn ambient_authentication_requires_an_explicit_profile_for_launch() {
     let temp = support::tempdir().unwrap();
     let root = temp.path();

@@ -56,6 +56,7 @@ fn inspect(home: &Home, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Value, 
     let mut command = home.command();
     command
         .args(["usage", "--json"])
+        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -131,6 +132,7 @@ struct Bucket {
     id: String,
     window: String,
     remaining_fraction: Option<f64>,
+    remaining_amount: Option<i64>,
     reset_time: Option<String>,
     #[serde(default)]
     disabled: bool,
@@ -190,10 +192,11 @@ fn normalize(value: &Value) -> Result<Vec<Value>, String> {
 
 impl Bucket {
     fn window_report(&self, minutes: u64) -> Result<Value, String> {
-        let remaining = self
-            .remaining_fraction
-            .filter(|n| (0.0..=1.0).contains(n))
-            .ok_or("Invalid Antigravity remaining fraction")?;
+        let used_percent = match self.remaining_fraction {
+            Some(fraction) if (0.0..=1.0).contains(&fraction) => Some(100.0 * (1.0 - fraction)),
+            None if self.remaining_amount.is_some() => None,
+            _ => return Err("Invalid Antigravity remaining fraction".into()),
+        };
         let reset = self
             .reset_time
             .as_deref()
@@ -201,8 +204,12 @@ impl Bucket {
             .transpose()
             .map_err(|_| "Invalid Antigravity reset time")?
             .map(|t| t.timestamp());
-        let mut window = json!({"duration_minutes":minutes,"used_percent":100.0*(1.0-remaining),"resets_at":reset});
-        if remaining == 1.0 && reset == Some(0) {
+        let mut window =
+            json!({"duration_minutes": minutes, "used_percent": used_percent, "resets_at": reset});
+        if let Some(amount) = self.remaining_amount {
+            window["remaining_amount"] = json!(amount);
+        }
+        if self.remaining_fraction == Some(1.0) && reset == Some(0) {
             window["resets_at"] = Value::Null;
             window["started"] = json!(false);
         }
@@ -257,6 +264,20 @@ mod tests {
                 assert_eq!(window.get("resets_at"), Some(&Value::Null));
                 assert!(window.get("started").is_none());
             }
+        }
+    }
+
+    #[test]
+    fn native_integer_balances_keep_their_precision() {
+        for amount in [0, 42, i64::MAX] {
+            let limits = normalize(&payload(json!([{
+                "id":"gemini-5h", "window":"5h", "remaining_amount":amount
+            }])))
+            .unwrap();
+            let window = &limits[0]["primary"];
+            assert_eq!(window["remaining_amount"].as_i64(), Some(amount));
+            assert_eq!(window.get("used_percent"), Some(&Value::Null));
+            assert!(window.get("started").is_none());
         }
     }
 
