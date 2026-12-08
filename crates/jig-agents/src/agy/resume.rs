@@ -1,7 +1,7 @@
 use std::fs;
 use std::io::ErrorKind;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 
 use super::home::{APP_DIR, Home, discover, display};
 
@@ -20,29 +20,41 @@ pub(super) fn lookup(
     let mut complete = homes.complete;
     let mut warnings = homes.warnings;
     let mut matches = Vec::new();
+    let mut observations = Vec::with_capacity(total);
     progress(0, total);
     for (i, (_, home)) in homes.entries.iter().enumerate() {
         anyhow::ensure!(!cancelled(), "Antigravity session lookup was cancelled");
-        match contains_conversation(home, &id) {
-            Ok(true) => matches.push(home),
-            Ok(false) => {}
+        match conversation_files(home, &id) {
+            Ok(files) => {
+                if files.contains(&true) {
+                    matches.push(home);
+                }
+                observations.push((home, files));
+            }
             Err(error) => {
                 complete = false;
-                warnings.push(error);
+                warnings.push(format!("{error:#}"));
             }
         }
         progress(i + 1, total);
     }
-    // Both a unique match and a definitive miss depend on the negative
-    // probes. Recheck their routes after the last home has been searched.
+    // Both a unique match and a definitive miss depend on every observation.
     if complete && matches.len() <= 1 {
-        for (_, home) in &homes.entries {
+        for (home, files) in observations {
             anyhow::ensure!(!cancelled(), "Antigravity session lookup was cancelled");
-            if let Err(error) = home.validate_lookup() {
-                complete = false;
-                warnings.push(error.to_string());
-                break;
+            match home
+                .validate_lookup()
+                .and_then(|()| conversation_files(home, &id))
+            {
+                Ok(current) if current == files => continue,
+                Ok(_) => warnings.push(format!(
+                    "Conversation files changed during lookup in {}",
+                    display(&home.path)
+                )),
+                Err(error) => warnings.push(format!("{error:#}")),
             }
+            complete = false;
+            break;
         }
     }
     anyhow::ensure!(!cancelled(), "Antigravity session lookup was cancelled");
@@ -64,19 +76,19 @@ pub(super) fn lookup(
     bail!("{}", warnings.join("\n"))
 }
 
-fn contains_conversation(home: &Home, id: &str) -> Result<bool, String> {
+fn conversation_files(home: &Home, id: &str) -> Result<[bool; 2]> {
     let directory = home.target.join(APP_DIR).join("conversations");
-    let mut result = Ok(false);
-    for extension in ["db", "pb"] {
+    let present = |extension: &str| {
         let file = directory.join(format!("{id}.{extension}"));
         match fs::metadata(&file) {
-            Ok(meta) if meta.is_file() => return Ok(true),
-            Ok(_) => {}
-            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
-            Err(e) => result = Err(format!("Could not inspect {}: {e}", display(&file))),
+            Ok(meta) => Ok(meta.is_file()),
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                Ok(false)
+            }
+            Err(e) => Err(e).with_context(|| format!("Could not inspect {}", display(&file))),
         }
-    }
-    result
+    };
+    Ok([present("db")?, present("pb")?])
 }
 
 #[cfg(all(test, unix))]
@@ -84,6 +96,39 @@ mod tests {
     use super::*;
     use crate::test_env::{EnvVarGuard, lock_env};
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn a_conversation_moved_between_stable_homes_invalidates_the_lookup() {
+        const ID: &str = "2f4c6e8a-1b3d-4f5a-8c7e-9d0b1a2c3e4f";
+        let _env = lock_env();
+        let root = tempfile::tempdir().unwrap();
+        let _home = EnvVarGuard::set("HOME", root.path());
+        let native = root.path().join(".gemini");
+        let work = root.path().join(".gemini-work");
+        for home in [&native, &work] {
+            fs::create_dir_all(home.join(APP_DIR).join("conversations")).unwrap();
+        }
+        for extension in ["db", "pb"] {
+            let file = std::path::Path::new(APP_DIR)
+                .join("conversations")
+                .join(format!("{ID}.{extension}"));
+            fs::write(work.join(&file), b"example").unwrap();
+            let error = lookup(ID, &|| false, &mut |done, total| {
+                if done == total {
+                    fs::rename(work.join(&file), native.join(&file)).unwrap();
+                }
+            })
+            .err()
+            .unwrap()
+            .to_string();
+            assert!(
+                error.contains("coverage was incomplete") && error.contains("--home"),
+                "{error}"
+            );
+            assert_eq!(lookup(ID, &|| false, &mut |_, _| {}).unwrap().path, native);
+            fs::remove_file(native.join(file)).unwrap();
+        }
+    }
 
     #[test]
     fn a_negative_home_that_changes_after_its_probe_invalidates_uniqueness() {

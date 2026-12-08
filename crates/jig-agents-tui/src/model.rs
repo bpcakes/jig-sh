@@ -459,7 +459,7 @@ impl RateLimitBucket {
 #[derive(Clone, Debug)]
 pub(crate) struct RateLimitWindow {
     pub(crate) used_percent: Option<f64>,
-    remaining_amount: Option<i64>,
+    pub(crate) remaining_amount: Option<i64>,
     pub(crate) duration_minutes: Option<u64>,
     pub(crate) resets_at: Option<i64>,
     /// The provider reported that this window has not started: it has no reset yet, and its

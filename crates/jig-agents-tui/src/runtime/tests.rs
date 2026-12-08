@@ -7,6 +7,7 @@ use super::*;
 struct ProbeFailure {
     blocks_handoff: bool,
     wait_for_cancel: bool,
+    panic: bool,
 }
 
 impl InspectionSource for ProbeFailure {
@@ -22,17 +23,24 @@ impl InspectionSource for ProbeFailure {
         while self.wait_for_cancel && !cancelled() {
             std::thread::yield_now();
         }
+        assert!(!self.panic, "example inspection panic");
         Err("example probe failure".into())
     }
 }
 
 #[test]
 fn completed_probe_failure_blocks_picker_input_only_when_handoff_is_unsafe() {
-    for blocks_handoff in [true, false] {
+    for (blocks_handoff, panic) in [(true, false), (false, false), (true, true), (false, true)] {
+        let expected = if panic {
+            "jig-agent-inspection worker panicked"
+        } else {
+            "example probe failure"
+        };
         let mut worker = InspectionWorker::spawn(
             Arc::new(ProbeFailure {
                 blocks_handoff,
                 wait_for_cancel: false,
+                panic,
             }),
             Arc::new(|| false),
         )
@@ -52,15 +60,12 @@ fn completed_probe_failure_blocks_picker_input_only_when_handoff_is_unsafe() {
             );
             if let Err(error) = result {
                 assert!(blocks_handoff);
-                assert!(error.to_string().contains("example probe failure"));
+                assert_eq!(error.to_string(), expected);
                 break;
             }
             if app.inspection_finished {
                 assert!(!blocks_handoff);
-                assert_eq!(
-                    app.inspection_error.as_deref(),
-                    Some("example probe failure")
-                );
+                assert_eq!(app.inspection_error.as_deref(), Some(expected));
                 break;
             }
             std::thread::yield_now();
@@ -70,11 +75,12 @@ fn completed_probe_failure_blocks_picker_input_only_when_handoff_is_unsafe() {
 
 #[test]
 fn early_selection_checks_the_probe_result_after_cancelling_and_joining() {
-    for blocks_handoff in [true, false] {
+    for (blocks_handoff, panic) in [(true, false), (false, false), (true, true), (false, true)] {
         let mut worker = InspectionWorker::spawn(
             Arc::new(ProbeFailure {
                 blocks_handoff,
                 wait_for_cancel: true,
+                panic,
             }),
             Arc::new(|| false),
         )

@@ -185,7 +185,7 @@ fn resume_rejects_subcommands_but_accepts_their_names_as_option_values() {
 }
 
 #[test]
-fn remote_agent_mode_is_checked_before_local_lookup_and_only_for_resume() {
+fn nonlocal_modes_are_checked_before_local_lookup_and_only_for_resume() {
     let temp = support::tempdir().unwrap();
     let root = temp.path();
     stub(root, "#!/bin/sh\ntouch spawned\n");
@@ -195,6 +195,11 @@ fn remote_agent_mode_is_checked_before_local_lookup_and_only_for_resume() {
         vec!["--remote-agent=1"],
         vec!["--remote-agent=false", "--remote-agent=True"],
         vec!["--noremote-agent", "--remote-agent"],
+        vec!["--hub"],
+        vec!["-hub=T"],
+        vec!["--nohub", "--hub=1"],
+        vec!["--hub", "--remote-agent=false"],
+        vec!["--remote-agent", "--nohub"],
     ] {
         let output = jig(root)
             .args(["resume", SESSION, "--"])
@@ -219,6 +224,9 @@ fn remote_agent_mode_is_checked_before_local_lookup_and_only_for_resume() {
         vec!["--remote-agent", "-remote-agent=FALSE"],
         vec!["--remote-agent", "-noremote-agent"],
         vec!["--remote-control", "-p", "--remote-agent"],
+        vec!["--hub=false", "--remote-control", "--hub-port", "8080"],
+        vec!["--hub", "--nohub", "--hub-port=8080"],
+        vec!["--hub", "-hub=FALSE", "-p", "--hub"],
     ] {
         let resume = report(
             jig(root)

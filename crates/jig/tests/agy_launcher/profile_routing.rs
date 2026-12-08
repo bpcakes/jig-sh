@@ -69,7 +69,11 @@ fn ambient_authentication_requires_an_explicit_profile_for_launch() {
     let root = temp.path();
     fs::create_dir(root.join(".gemini-work")).unwrap();
     stub(root, "#!/bin/sh\ntouch spawned\n");
-    for (key, value) in [("AGY_ADC_AUTH", "true"), ("GEMINI_API_KEY", "example")] {
+    for (key, value) in [
+        ("AGY_ADC_AUTH", "true"),
+        ("GEMINI_API_KEY", "example"),
+        ("AGY_LLM_GATEWAY_URL", "https://gateway.example.invalid"),
+    ] {
         let output = jig(root)
             .env(key, value)
             .args(["launch", "--auto", "--dry-run", "--json"])
@@ -214,12 +218,12 @@ fn each_listed_path_selects_its_login_even_with_a_symlink_and_an_ambiguous_name(
 fn names_with_special_meanings_round_trip_through_listing_launch_and_resume() {
     let temp = support::tempdir().unwrap();
     let root = temp.path();
-    for alias in ["agy", "default", "~"] {
+    for alias in ["agy", "default", "~", "--auto", "-h"] {
         fs::create_dir_all(root.join(".config/agy-profiles").join(alias)).unwrap();
     }
     let homes = report(jig(root).args(["homes", "--json"]).output().unwrap());
     let rows = homes["homes"].as_array().unwrap();
-    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.len(), 6);
     for row in rows {
         let name = row["name"].as_str().unwrap();
         for args in [

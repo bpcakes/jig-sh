@@ -290,7 +290,10 @@ fn discover_in(root: &Path, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Hom
         let filename = path.file_name().unwrap_or_default();
         let name = if path.parent() == Some(root) {
             home_name(&path)
-        } else if filename == "~" || native_alias(Path::new(filename)) {
+        } else if filename == "~"
+            || filename.as_encoded_bytes().starts_with(b"-")
+            || native_alias(Path::new(filename))
+        {
             path.to_string_lossy().into_owned()
         } else {
             filename.to_string_lossy().into_owned()

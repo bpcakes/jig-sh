@@ -376,8 +376,7 @@ impl InspectionWorker {
     }
 
     fn completion(&self, joined: Result<Result<(), String>, String>) -> Result<Option<String>> {
-        let inspection = joined.map_err(anyhow::Error::msg)?;
-        match inspection {
+        match joined.and_then(|inspection| inspection) {
             Err(error) if self.error_blocks_handoff => Err(anyhow::Error::msg(error)),
             other => Ok(other.err()),
         }

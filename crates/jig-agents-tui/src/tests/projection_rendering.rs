@@ -1,6 +1,41 @@
 use super::*;
 
 #[test]
+fn count_only_balances_are_visible_for_each_home_in_the_list() {
+    const NOW: u64 = 2_000_000_000;
+    let mut app = app(homes());
+    for (index, count) in [0, 42].into_iter().enumerate() {
+        let mut update = ready_update(index);
+        update.details["rate_limits"][0]["primary"] =
+            json!({"remaining_amount":count,"duration_minutes":300});
+        app.apply_update_at(update, NOW);
+        assert!(matches!(
+            app.rows[index].projection(),
+            Projection::Unavailable
+        ));
+    }
+    for width in [46, 80, 120, 168] {
+        let mut terminal = Terminal::new(TestBackend::new(width, 30)).unwrap();
+        terminal
+            .draw(|frame| render::draw_at(frame, &app, NOW))
+            .unwrap();
+        let rendered = terminal.backend().to_string();
+        let list = rendered
+            .split("╭ homes")
+            .nth(1)
+            .unwrap()
+            .split('╰')
+            .next()
+            .unwrap();
+        assert!(
+            list.contains("0 left") && list.contains("42 left"),
+            "{width}: {rendered}"
+        );
+        assert!(!list.contains("?%"), "{width}: {rendered}");
+    }
+}
+
+#[test]
 fn rendering_shows_loading_then_selected_account_and_usage() {
     let backend = TestBackend::new(120, 30);
     let mut terminal = Terminal::new(backend).unwrap();

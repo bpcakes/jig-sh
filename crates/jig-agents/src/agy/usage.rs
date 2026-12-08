@@ -17,7 +17,7 @@ pub(super) const SUBSCRIPTION: &str = "gemini";
 pub(super) struct Inspection(pub Vec<Home>);
 
 pub(super) fn auth_override() -> Option<&'static str> {
-    ["AGY_ADC_AUTH", "GEMINI_API_KEY"]
+    ["AGY_ADC_AUTH", "GEMINI_API_KEY", "AGY_LLM_GATEWAY_URL"]
         .into_iter()
         .find(|key| std::env::var_os(key).is_some_and(|value| !value.is_empty()))
 }

@@ -34,7 +34,7 @@ fn validate(args: &[OsString], resume: bool) -> Result<()> {
     let mut args = args.iter();
     let mut context = Context::Global;
     let mut possible_value = false;
-    let mut remote_agent = false;
+    let mut modes = ResumeModes::default();
     while let Some(arg) = args.next() {
         let bytes = arg.as_encoded_bytes();
         if possible_value && !resume && (bytes == b"--" || !bytes.starts_with(b"-")) {
@@ -85,27 +85,8 @@ fn validate(args: &[OsString], resume: bool) -> Result<()> {
                 "Antigravity home-routing flags are reserved by Jig; select the profile with HOME"
             );
         }
-        if resume
-            && matches!(context, Context::Global | Context::Other)
-            && matches!(
-                name,
-                b"conversation" | b"resume" | b"r" | b"continue" | b"c"
-            )
-        {
-            bail!(
-                "Antigravity conversation selectors conflict with the session ID supplied to jig agy resume"
-            );
-        }
-        if resume && matches!(name, b"remote-agent" | b"noremote-agent") {
-            let enabled = match (name, value) {
-                (b"noremote-agent", _) => false,
-                (_, None | Some(b"true" | b"True" | b"TRUE" | b"t" | b"T" | b"1")) => true,
-                (_, Some(b"false" | b"False" | b"FALSE" | b"f" | b"F" | b"0")) => false,
-                _ => bail!("Invalid boolean value for Antigravity --remote-agent"),
-            };
-            // Go boolean flags use the last value. A flag that might be the
-            // preceding option's value cannot reliably turn remote mode off.
-            remote_agent = enabled || (possible_value && remote_agent);
+        if resume {
+            modes.observe(name, value, possible_value)?;
         }
         if value.is_some() {
             possible_value = false;
@@ -123,11 +104,48 @@ fn validate(args: &[OsString], resume: bool) -> Result<()> {
             None => {}
         }
     }
-    anyhow::ensure!(
-        !remote_agent,
-        "Antigravity --remote-agent cannot resume a local conversation. Use jig agy launch for a remote session."
-    );
-    Ok(())
+    modes.ensure_local()
+}
+
+#[derive(Default)]
+struct ResumeModes {
+    remote_agent: bool,
+    hub: bool,
+}
+
+impl ResumeModes {
+    fn observe(&mut self, name: &[u8], value: Option<&[u8]>, possible_value: bool) -> Result<()> {
+        let (active, flag) = match name {
+            b"conversation" | b"resume" | b"r" | b"continue" | b"c" => bail!(
+                "Antigravity conversation selectors conflict with the session ID supplied to jig agy resume"
+            ),
+            b"remote-agent" | b"noremote-agent" => (&mut self.remote_agent, "remote-agent"),
+            b"hub" | b"nohub" => (&mut self.hub, "hub"),
+            _ => return Ok(()),
+        };
+        let enabled = match value {
+            _ if name.starts_with(b"no") => false,
+            None | Some(b"true" | b"True" | b"TRUE" | b"t" | b"T" | b"1") => true,
+            Some(b"false" | b"False" | b"FALSE" | b"f" | b"F" | b"0") => false,
+            _ => bail!("Invalid boolean value for Antigravity --{flag}"),
+        };
+        // A flag that could be the preceding option's value cannot reliably
+        // disable a mode that was already enabled.
+        *active = enabled || (possible_value && *active);
+        Ok(())
+    }
+
+    fn ensure_local(&self) -> Result<()> {
+        anyhow::ensure!(
+            !self.remote_agent,
+            "Antigravity --remote-agent cannot resume a local conversation. Use jig agy launch for a remote session."
+        );
+        anyhow::ensure!(
+            !self.hub,
+            "Antigravity --hub cannot resume a local conversation. Use jig agy launch to start the Hub server."
+        );
+        Ok(())
+    }
 }
 
 // A root agy session has no positional arguments. Its first unconsumed
@@ -159,6 +177,7 @@ fn takes_value(context: Context, name: &[u8]) -> Option<bool> {
             | b"add-dir"
             | b"AuditLogPath"
             | b"effort"
+            | b"hub-port"
             | b"input-format"
             | b"json-schema"
             | b"log-file"
@@ -223,6 +242,7 @@ fn global_boolean(name: &[u8]) -> bool {
             | b"dangerously-skip-permissions"
             | b"disable-slash-commands"
             | b"disable_log_to_disk"
+            | b"hub"
             | b"logtostderr"
             | b"new-project"
             | b"protosanitizer_use_old_annotation_sets"
