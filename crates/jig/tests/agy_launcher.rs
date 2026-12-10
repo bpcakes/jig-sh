@@ -217,6 +217,20 @@ fi
         fs::remove_file(root.join("launched")).unwrap();
         fs::remove_file(destination.join(file)).unwrap();
     }
+    // Moving only the database leaves a legacy copy behind, so the owner is now ambiguous.
+    let database = format!("{SESSION}.db");
+    fs::write(original.join(&database), b"example").unwrap();
+    fs::write(original.join(format!("{SESSION}.pb")), b"example").unwrap();
+    let ambiguous = jig(root)
+        .args(["resume", SESSION])
+        .env("EXAMPLE_FILE", &database)
+        .output()
+        .unwrap();
+    assert!(!ambiguous.status.success());
+    assert!(String::from_utf8_lossy(&ambiguous.stderr).contains("--home"));
+    assert!(!root.join("launched").exists());
+    fs::remove_file(original.join(format!("{SESSION}.pb"))).unwrap();
+    fs::remove_file(destination.join(database)).unwrap();
     // Explicit resume delegates to agy even when Jig cannot find the UUID.
     assert!(
         jig(root)

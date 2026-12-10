@@ -265,14 +265,17 @@ printf '%s\n' "${AGY_CLI_FORCE_FILE_TOKEN_STORAGE:-native}" "$@"
         }
     }
     symlink(root, profiles.with_file_name("home-alias")).unwrap();
+    fs::create_dir(root.join("child")).unwrap();
     // Alternate spellings on a case-insensitive volume select the same entry.
     // A separate symlink that also points to HOME keeps native login.
     for (alias, login) in [
-        (".config/AGY-PROFILES", "1"),
-        (".CONFIG/AGY-PROFILES", "1"),
-        (".config/home-alias", "native"),
+        (".config/AGY-PROFILES/.gemini", "1"),
+        (".CONFIG/AGY-PROFILES/.gemini", "1"),
+        (".config/agy-profiles/child/../.gemini", "1"),
+        (".config/home-alias/.gemini", "native"),
+        (".GEMINI", "native"),
     ] {
-        let path = root.join(alias).join(".gemini");
+        let path = root.join(alias);
         if path.is_dir() {
             let output = jig(root).arg("launch").arg(path).output().unwrap();
             assert!(output.status.success());

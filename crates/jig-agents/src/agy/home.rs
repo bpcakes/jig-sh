@@ -15,8 +15,10 @@ use jig_tui::sanitize_text;
 use super::Agy;
 use crate::agent_provider::AgentProvider;
 use crate::home_paths::{
-    canonical_key, expand_tilde_path, home_name, is_bare_home_name, prefixed_home, same_path,
+    canonical_key, expand_tilde_path, home_name, is_bare_home_name, prefixed_home,
 };
+
+mod routing;
 
 pub(super) const APP_DIR: &str = "antigravity-cli";
 pub(super) const FILE_STORAGE: &str = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
@@ -30,7 +32,7 @@ pub struct Home {
     pub(super) target: PathBuf,
     pub(super) native: bool,
     /// Set only when local conversation lookup selected this home for resume.
-    pub(super) resolved_session: Option<String>,
+    pub(super) resolved_session: Option<Arc<super::resume::ResolvedSession>>,
     // Keep an open handle so a removed directory's identity cannot be recycled.
     // The first observation of a newly created native home is shared with the picker.
     directory: Arc<OnceLock<Directory>>,
@@ -168,27 +170,6 @@ fn native_alias(input: &Path) -> bool {
     input == Path::new("default") || input == Path::new("agy")
 }
 
-// Compare the profiles entry itself: its target can be HOME, and a volume
-// can accept more than one spelling of its name.
-fn is_profiles_dir(path: &Path, config: &Path) -> io::Result<bool> {
-    let Some((parent, name)) = path.parent().zip(path.file_name()) else {
-        return Ok(false);
-    };
-    if !same_path(parent, config) {
-        return Ok(false);
-    }
-    if name == PROFILES_DIR {
-        return Ok(true);
-    }
-    let dir = Dir::open_ambient_dir(config, cap_std::ambient_authority())?;
-    let entry = dir.symlink_metadata(name)?;
-    match dir.symlink_metadata(PROFILES_DIR) {
-        Ok(profiles) => Ok((entry.dev(), entry.ino()) == (profiles.dev(), profiles.ino())),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e),
-    }
-}
-
 fn existing_file_login(path: &Path) -> Result<Option<Home>> {
     match Home::observe(path, false) {
         Ok(home) => Ok(Some(home)),
@@ -230,15 +211,8 @@ pub(super) fn resolve(input: &Path) -> Result<Home> {
         expand_tilde_path(input, &root).unwrap_or_else(|| input.to_path_buf())
     };
     let path = std::path::absolute(path)?;
-    // An entry reached through the profiles directory selects file login,
-    // even when that directory itself is a symlink to HOME.
-    let native = match path.parent() {
-        _ if path == default => true,
-        Some(parent) if path.file_name() == default.file_name() && same_path(parent, &root) => {
-            !is_profiles_dir(parent, &config)?
-        }
-        _ => false,
-    };
+    let native = routing::selects_native(&path, &default, &root)
+        .with_context(|| format!("Could not resolve Antigravity home {}", display(&path)))?;
     let route = if native { &default } else { &path };
     Home::observe(route, native)
         .with_context(|| format!("Could not resolve Antigravity home {}", display(route)))

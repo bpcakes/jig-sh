@@ -114,9 +114,10 @@ impl AgentProvider for Agy {
                 if !home.native {
                     version::check_file_storage(binary, cancelled)?;
                 }
-                home.validate()?;
-                if let Some(id) = &home.resolved_session {
-                    resume::verify_owner(&home, id)?;
+                if let Some(session) = &home.resolved_session {
+                    session.verify_owner(&home, cancelled)?;
+                } else {
+                    home.validate()?;
                 }
                 Ok(())
             }))

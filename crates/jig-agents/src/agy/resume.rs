@@ -1,5 +1,6 @@
 use std::fs;
 use std::io::ErrorKind;
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 
@@ -15,7 +16,7 @@ pub(super) fn lookup(
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<Home> {
     let id = normalize_session_id(session)?;
-    let homes = discover(cancelled)?;
+    let mut homes = discover(cancelled)?;
     let total = homes.entries.len();
     let mut complete = homes.complete;
     let mut warnings = homes.warnings;
@@ -27,7 +28,7 @@ pub(super) fn lookup(
         match conversation_files(home, &id) {
             Ok(files) => {
                 if files.contains(&true) {
-                    matches.push(home);
+                    matches.push(i);
                 }
                 observations.push((home, files));
             }
@@ -59,9 +60,12 @@ pub(super) fn lookup(
     }
     anyhow::ensure!(!cancelled(), "Antigravity session lookup was cancelled");
     let reason = match matches.as_slice() {
-        [home] if complete => {
-            let mut owner = (*home).clone();
-            owner.resolved_session = Some(id);
+        [index] if complete => {
+            let (_, mut owner) = homes.entries.swap_remove(*index);
+            owner.resolved_session = Some(Arc::new(ResolvedSession {
+                id,
+                other_homes: homes.entries.into_iter().map(|(_, home)| home).collect(),
+            }));
             return Ok(owner);
         }
         [_, _, ..] => "was found in multiple homes",
@@ -80,13 +84,36 @@ pub(super) fn lookup(
     bail!("{}", warnings.join("\n"))
 }
 
-pub(super) fn verify_owner(home: &Home, id: &str) -> Result<()> {
-    anyhow::ensure!(
-        conversation_files(home, id)?.contains(&true),
-        "Antigravity conversation {id} is no longer in {}. Run resume again to find its current home.",
-        display(&home.path)
-    );
-    Ok(())
+pub(super) struct ResolvedSession {
+    id: String,
+    other_homes: Vec<Home>,
+}
+
+impl ResolvedSession {
+    pub(super) fn verify_owner(
+        &self,
+        owner: &Home,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<()> {
+        let id = &self.id;
+        for home in &self.other_homes {
+            anyhow::ensure!(!cancelled(), "Antigravity session lookup was cancelled");
+            home.validate_lookup()?;
+            anyhow::ensure!(
+                !conversation_files(home, id)?.contains(&true),
+                "Antigravity conversation {id} appeared in {} after lookup. Run resume again or pass --home HOME to choose explicitly.",
+                display(&home.path)
+            );
+        }
+        anyhow::ensure!(!cancelled(), "Antigravity session lookup was cancelled");
+        owner.validate_lookup()?;
+        anyhow::ensure!(
+            conversation_files(owner, id)?.contains(&true),
+            "Antigravity conversation {id} is no longer in {}. Run resume again to find its current home.",
+            display(&owner.path)
+        );
+        Ok(())
+    }
 }
 
 fn conversation_files(home: &Home, id: &str) -> Result<[bool; 2]> {
