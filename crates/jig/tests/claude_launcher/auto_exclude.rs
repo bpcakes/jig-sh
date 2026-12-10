@@ -142,6 +142,30 @@ fn auto_launch_fails_with_excluded_reason_when_only_excluded_homes_exist() {
             .contains("the only discovered home is excluded from --auto")
     );
     assert!(!launched_marker.exists());
+
+    // Setting CLAUDE_CONFIG_DIR to ~/.claude emits two launch modes for the same
+    // directory; the message must still report one excluded home, not two.
+    let dual_mode = jig_without_oauth_override(root)
+        .env("CLAUDE_CONFIG_DIR", root.join(".claude"))
+        .args(["claude", "launch", "--auto", "--dry-run", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(dual_mode.status.code(), Some(1));
+    let dual_body: Value = serde_json::from_slice(&dual_mode.stdout).unwrap();
+    assert_eq!(
+        dual_body["selection"]["candidates"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert!(
+        dual_body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("the only discovered home is excluded from --auto"),
+        "{dual_body}"
+    );
 }
 
 #[test]

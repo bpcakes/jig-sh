@@ -55,13 +55,21 @@ pub(super) fn no_eligible_home_message<P: AgentProvider>(report: &Value) -> Stri
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or(&[]);
-    let excluded = candidates
-        .iter()
-        .filter(|candidate| candidate["assessment"]["reason"] == "excluded")
-        .count();
+    let mut excluded_candidates = 0usize;
+    let mut excluded_homes = std::collections::HashSet::new();
+    for (index, candidate) in candidates.iter().enumerate() {
+        if candidate["assessment"]["reason"] == "excluded" {
+            excluded_candidates += 1;
+            let key = candidate["path"]
+                .as_str()
+                .map_or_else(|| format!("#{index}"), str::to_owned);
+            excluded_homes.insert(key);
+        }
+    }
+    let excluded = excluded_homes.len();
     let name = P::METADATA.name;
     let command = P::METADATA.command;
-    if excluded > 0 && excluded == candidates.len() {
+    if excluded > 0 && excluded_candidates == candidates.len() {
         let scope = if excluded == 1 {
             "the only discovered home is excluded from --auto".to_owned()
         } else {

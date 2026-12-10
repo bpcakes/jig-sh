@@ -168,9 +168,10 @@ pub(super) fn discover_with_inspection(
             details,
         });
     }
-    (
-        choices,
-        homes.warnings,
-        super::usage::Inspection::indexed(inspected, mode),
-    )
+    let inspection = if mode == InspectionMode::Headless {
+        super::usage::Inspection::for_auto_selection(inspected, mode)
+    } else {
+        super::usage::Inspection::indexed(inspected, mode)
+    };
+    (choices, homes.warnings, inspection)
 }

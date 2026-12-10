@@ -13,9 +13,10 @@ use crate::agent_provider::{
 struct ExclusionProvider {
     excluded: [bool; 2],
     samples: Vec<(usize, Value)>,
-    exclude_on_recheck: bool,
+    exclude_native_after_revalidate: bool,
     inspect_calls: AtomicUsize,
     fail_if_inspected: bool,
+    revalidated_native: AtomicBool,
     rechecked: AtomicBool,
 }
 
@@ -86,14 +87,19 @@ impl AgentProvider for ExclusionProvider {
 
     fn revalidate(&self, home: &Self::Home) -> Result<Self::Home> {
         Ok(match home {
-            ExampleHome::Native => ExampleHome::Native,
+            ExampleHome::Native => {
+                self.revalidated_native.store(true, Ordering::Relaxed);
+                ExampleHome::Native
+            }
             ExampleHome::Explicit => ExampleHome::Explicit,
         })
     }
 
-    fn is_auto_excluded(&self, _home: &Self::Home) -> bool {
+    fn is_auto_excluded(&self, home: &Self::Home) -> bool {
         self.rechecked.store(true, Ordering::Relaxed);
-        self.exclude_on_recheck
+        self.exclude_native_after_revalidate
+            && *home == ExampleHome::Native
+            && self.revalidated_native.load(Ordering::Relaxed)
     }
 
     fn prepare(&self, _: &Self::Home, _: &[OsString]) -> Result<PreparedLaunch> {
@@ -119,9 +125,10 @@ fn excluded_candidate_with_higher_headroom_is_never_selected() {
     let provider = ExclusionProvider {
         excluded: [true, false],
         samples: vec![(0, reserved_usage), (1, usage(60.0, 50.0))],
-        exclude_on_recheck: false,
+        exclude_native_after_revalidate: false,
         inspect_calls: AtomicUsize::new(0),
         fail_if_inspected: false,
+        revalidated_native: AtomicBool::new(false),
         rechecked: AtomicBool::new(false),
     };
     let selected = select(&provider, &|| false).unwrap();
@@ -150,9 +157,10 @@ fn all_excluded_candidates_skip_inspection_and_report_no_eligible_home() {
     let provider = ExclusionProvider {
         excluded: [true, true],
         samples: vec![],
-        exclude_on_recheck: false,
+        exclude_native_after_revalidate: false,
         inspect_calls: AtomicUsize::new(0),
         fail_if_inspected: true,
+        revalidated_native: AtomicBool::new(false),
         rechecked: AtomicBool::new(false),
     };
     let selected = select(&provider, &|| false).unwrap();
@@ -175,9 +183,10 @@ fn excluded_only_otherwise_eligible_home_returns_no_eligible_home() {
     let provider = ExclusionProvider {
         excluded: [true, false],
         samples: vec![(0, usage(5.0, 5.0)), (1, usage(100.0, 20.0))],
-        exclude_on_recheck: false,
+        exclude_native_after_revalidate: false,
         inspect_calls: AtomicUsize::new(0),
         fail_if_inspected: false,
+        revalidated_native: AtomicBool::new(false),
         rechecked: AtomicBool::new(false),
     };
     let selected = select(&provider, &|| false).unwrap();
@@ -196,16 +205,62 @@ fn excluded_only_otherwise_eligible_home_returns_no_eligible_home() {
 }
 
 #[test]
-fn home_excluded_during_inspection_is_rejected_before_launch() {
-    // Catches removing the post-revalidate is_auto_excluded check in selection.rs.
+fn winner_excluded_during_revalidation_falls_back_to_next_eligible_candidate() {
+    // Catches failing or returning the excluded winner instead of reclassifying
+    // it and falling back to the next ranked candidate.
     let provider = ExclusionProvider {
         excluded: [false, false],
         samples: vec![(0, usage(10.0, 10.0)), (1, usage(50.0, 50.0))],
-        exclude_on_recheck: true,
+        exclude_native_after_revalidate: true,
         inspect_calls: AtomicUsize::new(0),
         fail_if_inspected: false,
+        revalidated_native: AtomicBool::new(false),
         rechecked: AtomicBool::new(false),
     };
-    let error = select(&provider, &|| false).unwrap_err().to_string();
-    assert!(error.contains("excluded from --auto"), "{error}");
+    let selected = select(&provider, &|| false).unwrap();
+    assert_eq!(selected.home, Some(ExampleHome::Explicit));
+    assert_eq!(selected.report["reason"], "selected");
+    assert_eq!(selected.report["selected_index"], 1);
+    assert_eq!(selected.report["partial"], false);
+    assert_eq!(
+        selected.report["candidates"][0]["assessment"]["reason"],
+        "excluded"
+    );
+    assert!(selected.report["candidates"][0]["observed_at"].is_null());
+    assert!(selected.report["candidates"][0]["banked_resets"].is_null());
+    assert_eq!(
+        selected.report["candidates"][1]["assessment"]["reason"],
+        "eligible"
+    );
+    assert_eq!(
+        selected.report["candidates"][1]["assessment"]["remaining_percent"],
+        50.0
+    );
+}
+
+#[test]
+fn only_eligible_winner_excluded_during_revalidation_returns_no_eligible_home() {
+    let provider = ExclusionProvider {
+        excluded: [false, false],
+        samples: vec![(0, usage(10.0, 10.0)), (1, usage(100.0, 50.0))],
+        exclude_native_after_revalidate: true,
+        inspect_calls: AtomicUsize::new(0),
+        fail_if_inspected: false,
+        revalidated_native: AtomicBool::new(false),
+        rechecked: AtomicBool::new(false),
+    };
+    let selected = select(&provider, &|| false).unwrap();
+    assert_eq!(selected.home, None);
+    assert_eq!(selected.report["reason"], "no_eligible_home");
+    assert!(selected.report["selected_index"].is_null());
+    assert_eq!(selected.report["partial"], false);
+    assert_eq!(
+        selected.report["candidates"][0]["assessment"]["reason"],
+        "excluded"
+    );
+    assert!(selected.report["candidates"][0]["observed_at"].is_null());
+    assert_eq!(
+        selected.report["candidates"][1]["assessment"]["reason"],
+        "exhausted"
+    );
 }

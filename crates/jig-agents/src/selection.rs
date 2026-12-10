@@ -79,11 +79,12 @@ fn select_with_timeout<P: AgentProvider>(
     }
     let timed_out = has_included_candidates && started.elapsed() >= timeout;
     let now = chrono::Utc::now().timestamp();
-    let mut best: Option<(usize, f64, u64)> = None;
+    let mut eligible: Vec<(usize, f64, u64)> = Vec::new();
     let mut candidates = Vec::with_capacity(choices.len());
     let mut partial = timed_out || !warnings.is_empty();
     for (index, (choice, sample)) in choices.iter().zip(&samples).enumerate() {
-        let assessment = if choice.auto_excluded {
+        let excluded = choice.auto_excluded || provider.is_auto_excluded(&choice.selection);
+        let assessment = if excluded {
             Assessment::unavailable(Reason::Excluded)
         } else {
             match sample {
@@ -91,7 +92,7 @@ fn select_with_timeout<P: AgentProvider>(
                 None => Assessment::unavailable(Reason::InspectionUnavailable),
             }
         };
-        let banked_resets = if choice.auto_excluded {
+        let banked_resets = if excluded {
             None
         } else {
             sample
@@ -107,12 +108,7 @@ fn select_with_timeout<P: AgentProvider>(
         {
             // Unknown reserves earn no bonus. Discovery order breaks remaining
             // ties, independently of worker completion order.
-            let resets = banked_resets.unwrap_or(0);
-            if best.is_none_or(|(_, best_score, best_resets)| {
-                (score, resets) > (best_score, best_resets)
-            }) {
-                best = Some((index, score, resets));
-            }
+            eligible.push((index, score, banked_resets.unwrap_or(0)));
         }
         candidates.push(json!({
             "index": index,
@@ -121,7 +117,7 @@ fn select_with_timeout<P: AgentProvider>(
             "representation_lossy": choice.path.to_str().is_none(),
             "details": choice.details,
             "current": choice.current,
-            "observed_at": if choice.auto_excluded {
+            "observed_at": if excluded {
                 None
             } else {
                 sample.as_ref().map(|(_, at)| at)
@@ -130,19 +126,27 @@ fn select_with_timeout<P: AgentProvider>(
             "assessment": assessment,
         }));
     }
-    let selected_index = best.map(|(index, _, _)| index);
-    let home = selected_index
-        .map(|index| {
-            let home = provider.revalidate(&choices[index].selection)?;
-            if provider.is_auto_excluded(&home) {
-                bail!(
-                    "Selected {} home became excluded from --auto before launch",
-                    P::METADATA.name
-                );
-            }
-            Ok(home)
-        })
-        .transpose()?;
+    eligible.sort_by(|left, right| {
+        right
+            .1
+            .total_cmp(&left.1)
+            .then_with(|| right.2.cmp(&left.2))
+            .then_with(|| left.0.cmp(&right.0))
+    });
+    let mut selected_index = None;
+    let mut home = None;
+    for (index, _, _) in eligible {
+        let validated = provider.revalidate(&choices[index].selection)?;
+        if provider.is_auto_excluded(&validated) {
+            candidates[index]["observed_at"] = Value::Null;
+            candidates[index]["banked_resets"] = Value::Null;
+            candidates[index]["assessment"] = json!(Assessment::unavailable(Reason::Excluded));
+            continue;
+        }
+        selected_index = Some(index);
+        home = Some(validated);
+        break;
+    }
     Ok(Selection {
         home,
         report: json!({

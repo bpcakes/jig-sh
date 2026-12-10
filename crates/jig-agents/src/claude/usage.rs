@@ -22,6 +22,7 @@ const CANCELLED: &str = "Claude usage inspection was cancelled";
 pub struct Inspection {
     homes: Vec<(usize, Home)>,
     mode: InspectionMode,
+    skip_excluded: bool,
 }
 
 impl Inspection {
@@ -30,7 +31,19 @@ impl Inspection {
     }
 
     pub fn indexed(homes: Vec<(usize, Home)>, mode: InspectionMode) -> Self {
-        Self { homes, mode }
+        Self {
+            homes,
+            mode,
+            skip_excluded: false,
+        }
+    }
+
+    pub fn for_auto_selection(homes: Vec<(usize, Home)>, mode: InspectionMode) -> Self {
+        Self {
+            homes,
+            mode,
+            skip_excluded: true,
+        }
     }
 
     pub fn inspect(
@@ -86,6 +99,9 @@ impl Inspection {
         for (index, home) in &self.homes {
             if cancelled() {
                 break;
+            }
+            if self.skip_excluded && super::inspect_auto_exclude(&home.path).0 {
+                continue;
             }
             let details = match load_credential(home, self.mode, cancelled) {
                 Ok(credential) => {

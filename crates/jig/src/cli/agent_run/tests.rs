@@ -283,4 +283,24 @@ fn no_eligible_home_message_explains_excluded_homes() {
         })),
         "No eligible Example Agent home with fresh subscription headroom (2 homes excluded from --auto); inspect `jig example-agent homes --usage` or pass HOME explicitly"
     );
+    // Two configuration modes sharing one directory path count as one home.
+    assert_eq!(
+        automatic::no_eligible_home_message::<ExampleProvider>(&json!({
+            "candidates": [
+                {"path": "/tmp/ExampleHome/.claude", "assessment": {"reason": "excluded"}},
+                {"path": "/tmp/ExampleHome/.claude", "assessment": {"reason": "excluded"}}
+            ]
+        })),
+        "No eligible Example Agent home for --auto (the only discovered home is excluded from --auto); inspect `jig example-agent homes` or pass HOME explicitly"
+    );
+    assert_eq!(
+        automatic::no_eligible_home_message::<ExampleProvider>(&json!({
+            "candidates": [
+                {"path": "/tmp/ExampleHome/.claude", "assessment": {"reason": "excluded"}},
+                {"path": "/tmp/ExampleHome/.claude", "assessment": {"reason": "excluded"}},
+                {"path": "/tmp/ExampleHome/.claude-work", "assessment": {"reason": "exhausted"}}
+            ]
+        })),
+        "No eligible Example Agent home with fresh subscription headroom (1 home excluded from --auto); inspect `jig example-agent homes --usage` or pass HOME explicitly"
+    );
 }

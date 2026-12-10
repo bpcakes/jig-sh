@@ -127,6 +127,9 @@ pub(crate) fn discover_homes_in(root: &Path, current: PathBuf, current_is_defaul
                     && error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => {
                 complete &= resume::is_absent(&error);
+                if candidate == default && !resume::is_absent(&error) {
+                    auto_excluded.insert(canonical_key(&candidate));
+                }
                 warnings.push(format!(
                     "Failed to inspect Claude home {}: {error}",
                     candidate.display()
