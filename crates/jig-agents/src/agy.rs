@@ -107,12 +107,17 @@ impl AgentProvider for Agy {
             "args": command.get_args().map(|arg| arg.to_string_lossy()).collect::<Vec<_>>(),
             "representation_lossy": representation_lossy,
         });
-        let launch_check: Option<LaunchCheck> = if home.native {
+        let launch_check: Option<LaunchCheck> = if home.native && home.resolved_session.is_none() {
             None
         } else {
             Some(Box::new(move |binary, cancelled| {
-                version::check_file_storage(binary, cancelled)?;
+                if !home.native {
+                    version::check_file_storage(binary, cancelled)?;
+                }
                 home.validate()?;
+                if let Some(id) = &home.resolved_session {
+                    resume::verify_owner(&home, id)?;
+                }
                 Ok(())
             }))
         };

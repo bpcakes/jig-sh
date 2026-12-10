@@ -166,6 +166,73 @@ fn resume_checks_current_and_legacy_filenames_and_requires_unique_coverage() {
 }
 
 #[test]
+fn automatic_resume_checks_the_owner_after_the_version_probe() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    let conversations = Path::new("antigravity-cli/conversations");
+    let original = root.join(".gemini-work").join(conversations);
+    let destination = root.join(".gemini").join(conversations);
+    fs::create_dir_all(&original).unwrap();
+    fs::create_dir_all(&destination).unwrap();
+    stub(
+        root,
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then
+  if [ -n "$EXAMPLE_FILE" ]; then
+    mv ".gemini-work/antigravity-cli/conversations/$EXAMPLE_FILE" ".gemini/antigravity-cli/conversations/" || exit 1
+  fi
+  echo 1.5.26
+else
+  printf '%s\n' "${AGY_CLI_FORCE_FILE_TOKEN_STORAGE:-native}" "$@" > launched
+fi
+"#,
+    );
+    for extension in ["db", "pb"] {
+        let file = format!("{SESSION}.{extension}");
+        fs::write(original.join(&file), b"example").unwrap();
+        let output = jig(root)
+            .env("EXAMPLE_FILE", &file)
+            .args(["resume", SESSION])
+            .output()
+            .unwrap();
+        assert!(destination.join(&file).is_file());
+        assert!(
+            !output.status.success(),
+            "resume handed off after {file} moved"
+        );
+        assert!(String::from_utf8_lossy(&output.stderr).contains(SESSION));
+        assert!(!root.join("launched").exists());
+        // A fresh lookup now selects the native owner.
+        assert!(
+            jig(root)
+                .args(["resume", SESSION])
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("launched")).unwrap(),
+            format!("native\n--conversation\n{SESSION}\n")
+        );
+        fs::remove_file(root.join("launched")).unwrap();
+        fs::remove_file(destination.join(file)).unwrap();
+    }
+    // Explicit resume delegates to agy even when Jig cannot find the UUID.
+    assert!(
+        jig(root)
+            .args(["resume", SESSION, "--home", "work"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(
+        fs::read_to_string(root.join("launched"))
+            .unwrap()
+            .starts_with("1\n--gemini_dir=")
+    );
+}
+
+#[test]
 fn auto_inspects_and_executes_with_the_same_profile() {
     let temp = support::tempdir().unwrap();
     let root = temp.path();

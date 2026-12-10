@@ -215,6 +215,58 @@ fn each_listed_path_selects_its_login_even_with_a_symlink_and_an_ambiguous_name(
 }
 
 #[test]
+fn listed_paths_keep_their_login_when_the_profiles_directory_points_to_home() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    let native = root.join(".gemini");
+    let profiles = root.join(".config/agy-profiles");
+    fs::create_dir(&native).unwrap();
+    fs::create_dir(profiles.parent().unwrap()).unwrap();
+    symlink(root, &profiles).unwrap();
+    stub(
+        root,
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then echo 1.5.26; exit 0; fi
+printf '%s\n' "${AGY_CLI_FORCE_FILE_TOKEN_STORAGE:-native}" "$@"
+"#,
+    );
+    let listing = report(jig(root).args(["homes", "--json"]).output().unwrap());
+    let rows = listing["homes"].as_array().unwrap();
+    for (path, is_native) in [(&native, true), (&profiles.join(".gemini"), false)] {
+        let row = rows
+            .iter()
+            .find(|row| row["path"].as_str() == path.to_str())
+            .unwrap();
+        assert_eq!(row["default_config"], is_native);
+        let listed = row["path"].as_str().unwrap();
+        for args in [
+            vec!["launch", listed],
+            vec!["resume", SESSION, "--home", listed],
+        ] {
+            let output = jig(root).args(args).output().unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let stdout = String::from_utf8(output.stdout).unwrap();
+            let mut lines = stdout.lines();
+            assert_eq!(
+                lines.next(),
+                Some(if is_native { "native" } else { "1" }),
+                "{listed}"
+            );
+            if !is_native {
+                assert_eq!(
+                    lines.next().unwrap(),
+                    format!("--gemini_dir={}", native.canonicalize().unwrap().display())
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn names_with_special_meanings_round_trip_through_listing_launch_and_resume() {
     let temp = support::tempdir().unwrap();
     let root = temp.path();

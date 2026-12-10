@@ -59,7 +59,11 @@ pub(super) fn lookup(
     }
     anyhow::ensure!(!cancelled(), "Antigravity session lookup was cancelled");
     let reason = match matches.as_slice() {
-        [home] if complete => return Ok((*home).clone()),
+        [home] if complete => {
+            let mut owner = (*home).clone();
+            owner.resolved_session = Some(id);
+            return Ok(owner);
+        }
         [_, _, ..] => "was found in multiple homes",
         _ if !complete => "could not be resolved because lookup coverage was incomplete",
         _ => "was not found",
@@ -74,6 +78,15 @@ pub(super) fn lookup(
         "Antigravity conversation {id} {reason}; checked homes: {checked}. Pass --home HOME to choose explicitly."
     ));
     bail!("{}", warnings.join("\n"))
+}
+
+pub(super) fn verify_owner(home: &Home, id: &str) -> Result<()> {
+    anyhow::ensure!(
+        conversation_files(home, id)?.contains(&true),
+        "Antigravity conversation {id} is no longer in {}. Run resume again to find its current home.",
+        display(&home.path)
+    );
+    Ok(())
 }
 
 fn conversation_files(home: &Home, id: &str) -> Result<[bool; 2]> {

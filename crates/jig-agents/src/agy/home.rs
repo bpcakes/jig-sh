@@ -28,6 +28,8 @@ pub struct Home {
     /// Directory selected at discovery. File logins pass it directly to agy.
     pub(super) target: PathBuf,
     pub(super) native: bool,
+    /// Set only when local conversation lookup selected this home for resume.
+    pub(super) resolved_session: Option<String>,
     // Keep an open handle so a removed directory's identity cannot be recycled.
     // The first observation of a newly created native home is shared with the picker.
     directory: Arc<OnceLock<Directory>>,
@@ -82,6 +84,7 @@ impl Home {
             path: path.to_owned(),
             native,
             target,
+            resolved_session: None,
             directory: Arc::new(dir.map(OnceLock::from).unwrap_or_default()),
         })
     }
@@ -133,7 +136,7 @@ fn open_home(path: &Path, native: bool) -> io::Result<(PathBuf, Option<Directory
         }
         Err(e) if native && e.kind() == ErrorKind::NotFound => match path.symlink_metadata() {
             Err(missing) if missing.kind() == ErrorKind::NotFound => {
-                Ok((unlinked_target(path), None))
+                Ok((canonicalize_parent(path), None))
             }
             Ok(_) => Err(std::io::Error::new(
                 ErrorKind::NotFound,
@@ -145,7 +148,8 @@ fn open_home(path: &Path, native: bool) -> io::Result<(PathBuf, Option<Directory
     }
 }
 
-fn unlinked_target(path: &Path) -> PathBuf {
+/// Identify the directory entry without following its final symlink.
+fn canonicalize_parent(path: &Path) -> PathBuf {
     match (path.parent(), path.file_name()) {
         (Some(parent), Some(name)) => canonical_key(parent).join(name),
         _ => path.to_owned(),
@@ -177,6 +181,7 @@ fn existing_file_login(path: &Path) -> Result<Option<Home>> {
 pub(super) fn resolve(input: &Path) -> Result<Home> {
     let root = user_root()?;
     let default = root.join(".gemini");
+    let profiles = root.join(".config/agy-profiles");
     anyhow::ensure!(
         !input.as_os_str().is_empty(),
         "Antigravity home must not be empty"
@@ -185,7 +190,7 @@ pub(super) fn resolve(input: &Path) -> Result<Home> {
         default.clone()
     } else if is_bare_home_name(input) && input != Path::new("~") {
         let conventional = prefixed_home(&root, input.as_os_str(), "gemini-");
-        let profile = root.join(".config/agy-profiles").join(input);
+        let profile = profiles.join(input);
         return match (
             existing_file_login(&conventional)?,
             existing_file_login(&profile)?,
@@ -203,11 +208,15 @@ pub(super) fn resolve(input: &Path) -> Result<Home> {
     } else {
         expand_tilde_path(input, &root).unwrap_or_else(|| input.to_path_buf())
     };
-    // Resolve the parent only when identifying the native spelling. Following
-    // the final symlink here would turn a named file login into a keyring login.
     let path = std::path::absolute(path)?;
-    let native = path.file_name() == default.file_name()
-        && path.parent().is_some_and(|parent| same_path(parent, &root));
+    // An entry reached through the profiles directory selects file login,
+    // even when that directory itself is a symlink to HOME.
+    let native = path == default
+        || (path.file_name() == default.file_name()
+            && path.parent().is_some_and(|parent| {
+                same_path(parent, &root)
+                    && canonicalize_parent(parent) != canonicalize_parent(&profiles)
+            }));
     let route = if native { &default } else { &path };
     Home::observe(route, native)
         .with_context(|| format!("Could not resolve Antigravity home {}", display(route)))
