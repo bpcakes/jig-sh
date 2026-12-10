@@ -1,6 +1,7 @@
 //! Antigravity launch profiles. The native CLI owns all authentication.
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
+use std::process::Command;
 
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -21,6 +22,15 @@ pub use home::Home;
 pub use resume::normalize_session_id;
 
 pub struct Agy;
+
+fn native_command(binary: &OsStr) -> Command {
+    let mut command = Command::new(binary);
+    // agy subcommands interpret these routing overrides inconsistently.
+    command
+        .env_remove("ANTIGRAVITY_GEMINI_DIR")
+        .env_remove("ANTIGRAVITY_APP_DATA_DIR");
+    command
+}
 
 impl AgentProvider for Agy {
     type Home = Home;

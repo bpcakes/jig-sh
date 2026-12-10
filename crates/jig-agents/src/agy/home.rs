@@ -12,7 +12,7 @@ use cap_std::fs::Dir;
 use anyhow::{Context, Result, bail};
 use jig_tui::sanitize_text;
 
-use super::Agy;
+use super::{Agy, native_command};
 use crate::agent_provider::AgentProvider;
 use crate::home_paths::{
     canonical_key, expand_tilde_path, home_name, is_bare_home_name, prefixed_home,
@@ -23,6 +23,7 @@ mod routing;
 pub(super) const APP_DIR: &str = "antigravity-cli";
 pub(super) const FILE_STORAGE: &str = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
 const PROFILES_DIR: &str = "agy-profiles";
+const CONVENTIONAL_PREFIX: &str = "gemini-";
 
 #[derive(Clone)]
 pub struct Home {
@@ -56,11 +57,7 @@ impl Directory {
 
 impl Home {
     pub(super) fn command(&self) -> Command {
-        let mut command = Command::new(Agy::METADATA.executable());
-        // These environment controls route inconsistently across agy subcommands.
-        command
-            .env_remove("ANTIGRAVITY_GEMINI_DIR")
-            .env_remove("ANTIGRAVITY_APP_DATA_DIR");
+        let mut command = native_command(&Agy::METADATA.executable());
         if !self.native {
             let mut root = OsString::from("--gemini_dir=");
             root.push(&self.target);
@@ -191,7 +188,7 @@ pub(super) fn resolve(input: &Path) -> Result<Home> {
     let path = if native_alias(input) {
         default.clone()
     } else if is_bare_home_name(input) && input != Path::new("~") {
-        let conventional = prefixed_home(&root, input.as_os_str(), "gemini-");
+        let conventional = prefixed_home(&root, input.as_os_str(), CONVENTIONAL_PREFIX);
         let profile = config.join(PROFILES_DIR).join(input);
         return match (
             existing_file_login(&conventional)?,
@@ -254,14 +251,13 @@ fn discover_in(root: &Path, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Hom
             Ok(entries) => {
                 for entry in entries {
                     check()?;
-                    match entry {
-                        Ok(e)
-                            if !conventional
-                                || e.file_name().as_encoded_bytes().starts_with(b".gemini-") =>
-                        {
-                            paths.push(e.path())
-                        }
-                        Ok(_) => {}
+                    match entry.and_then(|e| {
+                        let keep =
+                            !conventional || routing::is_conventional(parent, &e.file_name())?;
+                        Ok(keep.then(|| e.path()))
+                    }) {
+                        Ok(Some(path)) => paths.push(path),
+                        Ok(None) => {}
                         Err(e) => homes.warn(parent, &e),
                     }
                 }
@@ -297,7 +293,10 @@ fn discover_in(root: &Path, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Hom
         }
         let filename = path.file_name().unwrap_or_default();
         let name = if path.parent() == Some(root) {
-            home_name(&path)
+            // Bare-name resolution recognizes the lowercase prefix.
+            let mut name = home_name(&path);
+            name[..CONVENTIONAL_PREFIX.len()].make_ascii_lowercase();
+            name
         } else if filename == "~"
             || filename.as_encoded_bytes().starts_with(b"-")
             || native_alias(Path::new(filename))

@@ -1,5 +1,5 @@
 use std::ffi::OsStr;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
@@ -28,7 +28,7 @@ pub(super) fn check_usage(binary: &OsStr, cancelled: &(dyn Fn() -> bool + Sync))
 }
 
 fn installed(binary: &OsStr, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Option<[u32; 3]>> {
-    let mut command = Command::new(binary);
+    let mut command = super::native_command(binary);
     command
         .arg("--version")
         .stdin(Stdio::null())

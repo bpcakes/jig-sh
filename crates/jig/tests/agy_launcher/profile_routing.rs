@@ -3,6 +3,58 @@ use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 
 #[test]
+fn conventional_profile_discovery_agrees_with_bare_name_resolution_on_this_filesystem() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    let mixed = root.join(".GEMINI-Work");
+    let other = root.join(".gemini-other");
+    for profile in [&mixed, &other] {
+        let conversations = profile.join("antigravity-cli/conversations");
+        fs::create_dir_all(&conversations).unwrap();
+        fs::write(conversations.join(format!("{SESSION}.db")), b"fixture").unwrap();
+    }
+
+    let bare = jig(root)
+        .args(["launch", "Work", "--dry-run", "--json"])
+        .output()
+        .unwrap();
+    let aliases_conventional = root.join(".gemini-Work").is_dir();
+    assert_eq!(bare.status.success(), aliases_conventional);
+    let listing = report(jig(root).args(["homes", "--json"]).output().unwrap());
+    assert_eq!(listing["outcome"], "complete");
+    let rows = listing["homes"].as_array().unwrap();
+    let row = rows
+        .iter()
+        .find(|row| row["path"].as_str() == mixed.to_str());
+    assert_eq!(row.is_some(), aliases_conventional);
+    if let Some(row) = row {
+        let listed = report(
+            jig(root)
+                .args([
+                    "launch",
+                    row["name"].as_str().unwrap(),
+                    "--dry-run",
+                    "--json",
+                ])
+                .output()
+                .unwrap(),
+        );
+        assert_eq!(listed["args"], report(bare)["args"]);
+    }
+
+    let resume = jig(root)
+        .args(["resume", SESSION, "--dry-run"])
+        .output()
+        .unwrap();
+    if aliases_conventional {
+        assert!(!resume.status.success());
+        assert!(String::from_utf8_lossy(&resume.stderr).contains("multiple homes"));
+    } else {
+        assert!(resume.status.success());
+    }
+}
+
+#[test]
 fn backslashes_are_checked_on_the_path_that_agy_receives() {
     let temp = support::tempdir().unwrap();
     let root = temp.path();

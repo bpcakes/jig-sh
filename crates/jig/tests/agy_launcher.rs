@@ -254,6 +254,7 @@ fn auto_inspects_and_executes_with_the_same_profile() {
     stub(
         root,
         r#"#!/bin/sh
+[ -z "${ANTIGRAVITY_GEMINI_DIR+x}${ANTIGRAVITY_APP_DATA_DIR+x}" ] || exit 80
 case "$1" in
   --version) echo 1.5.25; exit 0 ;;
   --gemini_dir=*)
@@ -281,6 +282,8 @@ exit 37
         let reset = chrono::Utc::now() + chrono::Duration::minutes(30);
         cmd.env("EXAMPLE_RESET", reset.to_rfc3339());
         cmd.env("AGY_CLI_DISABLE_AUTO_UPDATE", "false");
+        cmd.env("ANTIGRAVITY_GEMINI_DIR", "ambient-root");
+        cmd.env("ANTIGRAVITY_APP_DATA_DIR", "ambient-state");
         cmd
     };
     let value = report(
