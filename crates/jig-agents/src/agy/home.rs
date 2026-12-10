@@ -20,6 +20,7 @@ use crate::home_paths::{
 
 pub(super) const APP_DIR: &str = "antigravity-cli";
 pub(super) const FILE_STORAGE: &str = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
+const PROFILES_DIR: &str = "agy-profiles";
 
 #[derive(Clone)]
 pub struct Home {
@@ -136,7 +137,7 @@ fn open_home(path: &Path, native: bool) -> io::Result<(PathBuf, Option<Directory
         }
         Err(e) if native && e.kind() == ErrorKind::NotFound => match path.symlink_metadata() {
             Err(missing) if missing.kind() == ErrorKind::NotFound => {
-                Ok((canonicalize_parent(path), None))
+                Ok((unlinked_target(path), None))
             }
             Ok(_) => Err(std::io::Error::new(
                 ErrorKind::NotFound,
@@ -148,8 +149,7 @@ fn open_home(path: &Path, native: bool) -> io::Result<(PathBuf, Option<Directory
     }
 }
 
-/// Identify the directory entry without following its final symlink.
-fn canonicalize_parent(path: &Path) -> PathBuf {
+fn unlinked_target(path: &Path) -> PathBuf {
     match (path.parent(), path.file_name()) {
         (Some(parent), Some(name)) => canonical_key(parent).join(name),
         _ => path.to_owned(),
@@ -168,6 +168,27 @@ fn native_alias(input: &Path) -> bool {
     input == Path::new("default") || input == Path::new("agy")
 }
 
+// Compare the profiles entry itself: its target can be HOME, and a volume
+// can accept more than one spelling of its name.
+fn is_profiles_dir(path: &Path, config: &Path) -> io::Result<bool> {
+    let Some((parent, name)) = path.parent().zip(path.file_name()) else {
+        return Ok(false);
+    };
+    if !same_path(parent, config) {
+        return Ok(false);
+    }
+    if name == PROFILES_DIR {
+        return Ok(true);
+    }
+    let dir = Dir::open_ambient_dir(config, cap_std::ambient_authority())?;
+    let entry = dir.symlink_metadata(name)?;
+    match dir.symlink_metadata(PROFILES_DIR) {
+        Ok(profiles) => Ok((entry.dev(), entry.ino()) == (profiles.dev(), profiles.ino())),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 fn existing_file_login(path: &Path) -> Result<Option<Home>> {
     match Home::observe(path, false) {
         Ok(home) => Ok(Some(home)),
@@ -181,7 +202,7 @@ fn existing_file_login(path: &Path) -> Result<Option<Home>> {
 pub(super) fn resolve(input: &Path) -> Result<Home> {
     let root = user_root()?;
     let default = root.join(".gemini");
-    let profiles = root.join(".config/agy-profiles");
+    let config = root.join(".config");
     anyhow::ensure!(
         !input.as_os_str().is_empty(),
         "Antigravity home must not be empty"
@@ -190,7 +211,7 @@ pub(super) fn resolve(input: &Path) -> Result<Home> {
         default.clone()
     } else if is_bare_home_name(input) && input != Path::new("~") {
         let conventional = prefixed_home(&root, input.as_os_str(), "gemini-");
-        let profile = profiles.join(input);
+        let profile = config.join(PROFILES_DIR).join(input);
         return match (
             existing_file_login(&conventional)?,
             existing_file_login(&profile)?,
@@ -211,12 +232,13 @@ pub(super) fn resolve(input: &Path) -> Result<Home> {
     let path = std::path::absolute(path)?;
     // An entry reached through the profiles directory selects file login,
     // even when that directory itself is a symlink to HOME.
-    let native = path == default
-        || (path.file_name() == default.file_name()
-            && path.parent().is_some_and(|parent| {
-                same_path(parent, &root)
-                    && canonicalize_parent(parent) != canonicalize_parent(&profiles)
-            }));
+    let native = match path.parent() {
+        _ if path == default => true,
+        Some(parent) if path.file_name() == default.file_name() && same_path(parent, &root) => {
+            !is_profiles_dir(parent, &config)?
+        }
+        _ => false,
+    };
     let route = if native { &default } else { &path };
     Home::observe(route, native)
         .with_context(|| format!("Could not resolve Antigravity home {}", display(route)))
@@ -249,7 +271,10 @@ fn discover_in(root: &Path, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Hom
         Err(error) => homes.warn(&default, &error),
     }
     let mut paths = Vec::new();
-    for (parent, conventional) in [(root, true), (&root.join(".config/agy-profiles"), false)] {
+    for (parent, conventional) in [
+        (root, true),
+        (&root.join(".config").join(PROFILES_DIR), false),
+    ] {
         check()?;
         match fs::read_dir(parent) {
             Ok(entries) => {

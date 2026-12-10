@@ -264,6 +264,25 @@ printf '%s\n' "${AGY_CLI_FORCE_FILE_TOKEN_STORAGE:-native}" "$@"
             }
         }
     }
+    symlink(root, profiles.with_file_name("home-alias")).unwrap();
+    // Alternate spellings on a case-insensitive volume select the same entry.
+    // A separate symlink that also points to HOME keeps native login.
+    for (alias, login) in [
+        (".config/AGY-PROFILES", "1"),
+        (".CONFIG/AGY-PROFILES", "1"),
+        (".config/home-alias", "native"),
+    ] {
+        let path = root.join(alias).join(".gemini");
+        if path.is_dir() {
+            let output = jig(root).arg("launch").arg(path).output().unwrap();
+            assert!(output.status.success());
+            assert_eq!(
+                String::from_utf8_lossy(&output.stdout).lines().next(),
+                Some(login),
+                "{alias}"
+            );
+        }
+    }
 }
 
 #[test]
