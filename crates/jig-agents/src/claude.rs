@@ -15,9 +15,12 @@ use crate::home_paths::{
 pub use self::resume::{normalize_session_id, resolve_resume_home_with_cancellation};
 
 pub const CONFIG_DIR_ENV: &str = "CLAUDE_CONFIG_DIR";
+pub const AUTO_EXCLUDE_MARKER: &str = ".jig-no-auto";
 
 pub mod provider;
 mod resume;
+#[cfg(test)]
+mod tests;
 pub mod usage;
 
 pub struct Homes {
@@ -26,6 +29,7 @@ pub struct Homes {
     pub warnings: Vec<String>,
     default: PathBuf,
     current_is_default: bool,
+    auto_excluded: HashSet<PathBuf>,
     /// False when discovery may have missed a home; missing candidates cannot hold sessions.
     complete: bool,
 }
@@ -52,11 +56,15 @@ pub fn discover_homes() -> Result<Homes> {
     let root = user_home()?;
     let current = current_home()?;
     let current_is_default = env::var_os(CONFIG_DIR_ENV).is_none_or(|value| value.is_empty());
+    Ok(discover_homes_in(&root, current, current_is_default))
+}
+
+pub(crate) fn discover_homes_in(root: &Path, current: PathBuf, current_is_default: bool) -> Homes {
     let default = root.join(".claude");
     let mut candidates = vec![default.clone(), current.clone()];
     let mut warnings = Vec::new();
     let mut complete = true;
-    match fs::read_dir(&root) {
+    match fs::read_dir(root) {
         Ok(entries) => {
             for entry in entries {
                 match entry {
@@ -87,10 +95,19 @@ pub fn discover_homes() -> Result<Homes> {
     candidates.sort_by_key(|path| (path != &default, path.clone()));
     let mut seen = HashSet::new();
     let mut paths = Vec::new();
+    let mut auto_excluded = HashSet::new();
     for candidate in candidates {
         match fs::metadata(&candidate) {
             Ok(metadata) if metadata.is_dir() => {
-                if seen.insert(canonical_key(&candidate)) {
+                let key = canonical_key(&candidate);
+                if seen.insert(key.clone()) {
+                    let (excluded, warning) = inspect_auto_exclude(&candidate);
+                    if excluded {
+                        auto_excluded.insert(key);
+                    }
+                    if let Some(warning) = warning {
+                        warnings.push(warning);
+                    }
                     paths.push(candidate);
                 }
             }
@@ -117,14 +134,39 @@ pub fn discover_homes() -> Result<Homes> {
             }
         }
     }
-    Ok(Homes {
+    Homes {
         paths,
         current,
         warnings,
         default,
         current_is_default,
+        auto_excluded,
         complete,
-    })
+    }
+}
+
+/// Fails closed: a non-regular or unreadable marker still excludes the home
+/// from `--auto` so a reserved account cannot be selected when its marker check fails.
+pub(crate) fn inspect_auto_exclude(path: &Path) -> (bool, Option<String>) {
+    let marker = path.join(AUTO_EXCLUDE_MARKER);
+    match fs::symlink_metadata(&marker) {
+        Ok(metadata) if metadata.is_file() => (true, None),
+        Ok(_) => (
+            true,
+            Some(format!(
+                "Claude auto-exclusion marker is not a regular file (excluding home from --auto): {}",
+                marker.display()
+            )),
+        ),
+        Err(error) if resume::is_absent(&error) => (false, None),
+        Err(error) => (
+            true,
+            Some(format!(
+                "Failed to check Claude auto-exclusion marker {} (excluding home from --auto): {error}",
+                marker.display()
+            )),
+        ),
+    }
 }
 
 pub fn validate_home(path: &Path) -> Result<Home> {
@@ -196,6 +238,10 @@ impl Homes {
         home.default_config == self.current_is_default && same_path(&home.path, &self.current)
     }
 
+    pub fn is_auto_excluded(&self, home: &Home) -> bool {
+        self.auto_excluded.contains(&canonical_key(&home.path))
+    }
+
     pub fn selections(&self) -> Vec<Home> {
         // Native configuration is a launch mode, available even before Claude creates its directory.
         let mut homes = vec![Home {
@@ -238,6 +284,7 @@ impl Homes {
                 "path": home.path.to_string_lossy(),
                 "default_config": home.default_config,
                 "current": self.is_current(home),
+                "auto_excluded": self.is_auto_excluded(home),
             })).collect::<Vec<_>>(),
             "warnings": self.warnings,
         })

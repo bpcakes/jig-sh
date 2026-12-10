@@ -19,6 +19,7 @@ fn homes(root: &Path, names: &[&str]) -> Homes {
         warnings: Vec::new(),
         default: root.join(".claude"),
         current_is_default: true,
+        auto_excluded: std::collections::HashSet::new(),
         complete: true,
     }
 }

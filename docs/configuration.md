@@ -594,7 +594,7 @@ The selected Codex account details and `codex homes --usage` also show **Banked 
 
 After upgrading Jig in an existing repository, run `scripts/jig update --recopy` to refresh its generated launcher. Upgrading only the runtime leaves older launchers changing to the repository root before starting Claude; this also changes how relative HOME paths resolve. The refreshed launcher preserves the directory where you invoked it.
 
-Use `scripts/jig claude homes` to list `~/.claude`, `~/.claude-*`, and the directory selected by `CLAUDE_CONFIG_DIR`, including a current directory outside those conventional locations. Symlink aliases are deduplicated within directory discovery. Discovery reads directory metadata only; it does not launch Claude, read credentials, or fetch account or usage data. Missing explicit overrides and unreadable candidates appear as warnings. An unset or empty `CLAUDE_CONFIG_DIR` selects `~/.claude` as current.
+Use `scripts/jig claude homes` to list `~/.claude`, `~/.claude-*`, and the directory selected by `CLAUDE_CONFIG_DIR`, including a current directory outside those conventional locations. Symlink aliases are deduplicated within directory discovery. Discovery reads directory metadata only; it does not launch Claude, read credentials, or fetch account or usage data. Missing explicit overrides and unreadable candidates appear as warnings. An unset or empty `CLAUDE_CONFIG_DIR` selects `~/.claude` as current. Create an empty `.jig-no-auto` file inside a Claude home directory to exclude it from `jig claude launch --auto`: `jig claude homes` marks it `[excluded from --auto]` (and `auto_excluded: true` in `--json`), while explicit `HOME` launches, the interactive picker, `jig claude homes --usage`, and `jig claude resume` still work with it. A non-regular or unreadable `.jig-no-auto` entry fails closed by keeping the home excluded from `--auto` and reporting a warning.
 
 Use `scripts/jig claude launch [HOME]` to run Claude with a selected configuration home. Named alternate homes and explicit paths must already exist and set `CLAUDE_CONFIG_DIR`. `work` and `claude-work` resolve to `~/.claude-work`; `claude` and `default` select the native default by unsetting `CLAUDE_CONFIG_DIR`. Claude stores its global app configuration at `~/.claude.json` in that mode; setting the variable explicitly instead selects a `.claude.json` inside the chosen directory. Therefore an explicit `~/.claude` path sets the override, while the aliases preserve the native default. When the current override points to the default directory, listing and the picker show both modes; `[default config]` identifies the native mode. Exact discovered names are also accepted. Absolute paths, `~/...`, and explicit relative paths such as `./work` resolve directly without discovery. Bare names never select a same-named directory in the working directory. The native default is always listed and available in the picker, even before `~/.claude` exists; Claude creates its own configuration as needed on launch. Without HOME, an interactive terminal opens the same full-screen home picker as Codex: arrows or `j`/`k` move, `/` searches, Tab switches to the details pane, `r` refreshes usage, Enter launches, and Esc or `q` cancels; the mouse works as in the Codex picker. The Claude details pane shows the selected configuration mode and `CLAUDE_CONFIG_DIR`, then loads subscription limits in the background. The same quota and projection display as Codex shows five-hour and weekly remaining percentages and reset countdowns; available Sonnet/Opus windows and model-scoped weekly allowances such as Fable appear in the details pane. Enter can launch while inspection is loading or unavailable. The same fleet-capacity panel and forecast as Codex (see [Codex Homes](#codex-homes)) pools the five-hour and weekly windows of the `claude` subscription bucket across distinct accounts; Sonnet, Opus, and other model-scoped allowances stay per-account and outside the forecast. Accounts pool by the login's rate-limit tier rather than its `max` subscription type: different tiers are refused as mixed capacities, and a login that does not record its tier is excluded as `unknown plan capacity`. When the usage endpoint reports a subscription window with zero utilization and an explicitly null reset, the shape observed for an account that has not used that window since it last ended, Jig reports the window as not started and the forecast counts its full allowance. That endpoint behavior is undocumented; an omitted or unreadable reset keeps the account out of the forecast. Banked resets are a Codex concept and are not mentioned. Noninteractive and JSON callers must specify HOME or use `--auto` (see [Automatic home selection](#automatic-home-selection)).
 
@@ -625,9 +625,14 @@ Claude documents [`CLAUDE_CONFIG_DIR`](https://code.claude.com/docs/en/env-vars)
 
 Use `jig codex launch --auto` or `jig claude launch --auto` to select a home
 without a picker, login, or waiting on a Keychain prompt. `--auto` conflicts
-with an explicit HOME. Choose only among homes you are willing to use for the
-task: this first version considers every discovered home, including the current
-override.
+with an explicit HOME. Automatic selection considers discovered homes, including
+the current override; for Claude, place an empty `.jig-no-auto` marker file
+inside any home directory you want to reserve from `--auto` (for example,
+`touch ~/.claude-reserved/.jig-no-auto`). Excluded homes are skipped before
+credential or usage inspection, reported with `assessment.reason: "excluded"` in
+`--dry-run --json`, and still launchable when passed explicitly as `HOME`. If
+excluded homes leave no eligible candidate, `--auto` fails with exit status 1
+and reports that excluded homes were skipped.
 
 ```sh
 jig codex launch --auto
@@ -662,7 +667,7 @@ usage for every returned window. Missing or null durations and reset times retai
 the reported usage. A supplied duration must be valid; a supplied reset must be
 valid and in the future. When both are known, the implied window start must not
 be in the future. Signed-out,
-exhausted, unavailable, malformed, and reset-expired samples are ineligible.
+excluded, exhausted, unavailable, malformed, and reset-expired samples are ineligible.
 Malformed Claude windows retain an invalid marker alongside valid quotas, so
 usage remains visible even when a home cannot be selected automatically. Inspection
 uses a 10-second cooperative deadline; owned subprocess cleanup completes before

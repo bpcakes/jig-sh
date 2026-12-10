@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Claude homes can now be excluded from `jig claude launch --auto` by creating
+  an empty `.jig-no-auto` marker file inside the home directory. Excluded homes
+  are skipped during headless `--auto` inspection, reported with
+  `assessment.reason: "excluded"` in `--auto --dry-run --json`, and shown as
+  `[excluded from --auto]` (`auto_excluded: true` in `--json`) in
+  `jig claude homes`. When excluded homes leave no eligible candidate, `--auto`
+  fails explaining the exclusion. Explicit `HOME` launches, the interactive
+  picker, `jig claude homes --usage`, and `jig claude resume` remain available
+  for excluded homes.
+
 ## v0.9.4 - 2026-12-03
 
 ### Fixed

@@ -94,7 +94,12 @@ arguments, invocation directory, child exit status, and signal cleanup behavior.
 of the TUI. It discovers with `InspectionMode::Headless`, collects indexed
 inspection updates with a cooperative deadline, scores each candidate's most
 constrained returned window, and revalidates the original provider-owned choice.
-Missing or invalid quota is ineligible. Additional model-specific windows are
+Providers may mark a discovered choice `auto_excluded` and implement
+`is_auto_excluded` for a post-revalidation recheck; excluded candidates skip
+headless usage inspection, receive `reason: "excluded"`, and never become eligible
+or mark the decision `partial`. Claude sets this from a `.jig-no-auto` marker file
+inside a home directory, failing closed with a warning when the marker is non-regular
+or unreadable. Missing or invalid quota is ineligible. Additional model-specific windows are
 included conservatively; forwarded agent arguments are not parsed for model or
 configuration selection. Claude normalizes `weekly_scoped` rows from `limits[]`
 without requiring a model ID, so Fable allowances survive into assessment.

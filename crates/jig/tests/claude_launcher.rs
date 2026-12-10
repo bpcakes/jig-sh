@@ -764,5 +764,7 @@ fn pseudo_terminal() -> (File, File) {
     (master, slave)
 }
 
+#[path = "claude_launcher/auto_exclude.rs"]
+mod auto_exclude;
 #[path = "claude_launcher/resume.rs"]
 mod resume;

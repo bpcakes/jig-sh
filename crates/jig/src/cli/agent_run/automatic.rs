@@ -19,11 +19,7 @@ pub(super) fn launch<P: AgentProvider>(
         |cancelled| jig_agents::selection::select(provider, &cancelled),
     )?;
     let Some(home) = selection.home else {
-        let message = format!(
-            "No eligible {} home with fresh subscription headroom; inspect `jig {} homes --usage` or pass HOME explicitly",
-            P::METADATA.name,
-            P::METADATA.command,
-        );
+        let message = no_eligible_home_message::<P>(&selection.report);
         if json_output {
             emit(
                 true,
@@ -52,6 +48,42 @@ pub(super) fn launch<P: AgentProvider>(
         return super::super::output::print_text(&summary);
     }
     super::finish::<P>(prepared, dry_run, json_output, output)
+}
+
+pub(super) fn no_eligible_home_message<P: AgentProvider>(report: &Value) -> String {
+    let candidates = report["candidates"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let excluded = candidates
+        .iter()
+        .filter(|candidate| candidate["assessment"]["reason"] == "excluded")
+        .count();
+    let name = P::METADATA.name;
+    let command = P::METADATA.command;
+    if excluded > 0 && excluded == candidates.len() {
+        let scope = if excluded == 1 {
+            "the only discovered home is excluded from --auto".to_owned()
+        } else {
+            format!("all {excluded} discovered homes are excluded from --auto")
+        };
+        format!(
+            "No eligible {name} home for --auto ({scope}); inspect `jig {command} homes` or pass HOME explicitly"
+        )
+    } else if excluded > 0 {
+        let count = if excluded == 1 {
+            "1 home excluded from --auto".to_owned()
+        } else {
+            format!("{excluded} homes excluded from --auto")
+        };
+        format!(
+            "No eligible {name} home with fresh subscription headroom ({count}); inspect `jig {command} homes --usage` or pass HOME explicitly"
+        )
+    } else {
+        format!(
+            "No eligible {name} home with fresh subscription headroom; inspect `jig {command} homes --usage` or pass HOME explicitly"
+        )
+    }
 }
 
 fn summary(value: &Value) -> String {

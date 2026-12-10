@@ -20,12 +20,16 @@ pub(super) const SUBSCRIPTION_BUCKET: &str = "claude";
 const CANCELLED: &str = "Claude usage inspection was cancelled";
 
 pub struct Inspection {
-    homes: Vec<Home>,
+    homes: Vec<(usize, Home)>,
     mode: InspectionMode,
 }
 
 impl Inspection {
     pub fn new(homes: Vec<Home>, mode: InspectionMode) -> Self {
+        Self::indexed(homes.into_iter().enumerate().collect(), mode)
+    }
+
+    pub fn indexed(homes: Vec<(usize, Home)>, mode: InspectionMode) -> Self {
         Self { homes, mode }
     }
 
@@ -34,16 +38,56 @@ impl Inspection {
         emit: &mut dyn FnMut(usize, Value) -> Result<(), String>,
         cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<(), String> {
+        self.inspect_with(
+            http::USAGE_URL,
+            |home, mode, cancelled| credentials::load(home, mode, cancelled),
+            emit,
+            cancelled,
+        )
+    }
+
+    #[cfg(test)]
+    pub(super) fn inspect_with_file_credentials(
+        &self,
+        usage_url: &str,
+        emit: &mut dyn FnMut(usize, Value) -> Result<(), String>,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(), String> {
+        self.inspect_with(
+            usage_url,
+            |home, _, _| credentials::read_file(home),
+            emit,
+            cancelled,
+        )
+    }
+
+    fn inspect_with<L>(
+        &self,
+        usage_url: &str,
+        mut load_credential: L,
+        emit: &mut dyn FnMut(usize, Value) -> Result<(), String>,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(), String>
+    where
+        L: FnMut(
+            &Home,
+            InspectionMode,
+            &(dyn Fn() -> bool + Sync),
+        ) -> Result<credentials::Credential, String>,
+    {
+        if self.homes.is_empty() {
+            return Ok(());
+        }
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|_| "Could not initialize Claude usage inspection")?;
         let client = http::client()?;
-        for (index, home) in self.homes.iter().enumerate() {
+        for (index, home) in &self.homes {
             if cancelled() {
                 break;
             }
-            let details = match credentials::load(home, self.mode, cancelled) {
+            let details = match load_credential(home, self.mode, cancelled) {
                 Ok(credential) => {
                     let usage = if let Some(error) =
                         credential.usage_error(chrono::Utc::now().timestamp_millis())
@@ -54,7 +98,7 @@ impl Inspection {
                             .block_on(http::fetch(
                                 &client,
                                 &credential.access_token,
-                                http::USAGE_URL,
+                                usage_url,
                                 cancelled,
                             ))
                             .and_then(|value| normalize::limits(&value))
@@ -68,7 +112,7 @@ impl Inspection {
             if cancelled() {
                 break;
             }
-            emit(index, details)?;
+            emit(*index, details)?;
         }
         Ok(())
     }
