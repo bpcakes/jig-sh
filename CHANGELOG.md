@@ -2,19 +2,6 @@
 
 ## Unreleased
 
-### Added
-
-- `jig claude resume SESSION_ID` finds the Claude home that holds a session and
-  launches `claude --resume SESSION_ID` there, as `jig codex resume` does for
-  Codex. Jig looks for the session's transcript under each discovered home's
-  `projects` directory and keeps the working directory, so Claude resolves the
-  project as usual. A session in `~/.claude` keeps the native default
-  configuration unless `CLAUDE_CONFIG_DIR` currently selects that directory. A
-  session found in several homes, or a single match while another home could
-  not be read, requires `--home HOME`, which also skips the lookup. Arguments
-  after `--` follow the session ID, and `--dry-run --json` reports
-  `command: "claude resume"`.
-
 ### Changed
 
 - Git calls behind source checks, such as those `jig file-budget` makes, and
@@ -33,6 +20,56 @@
   turn. Linux clears this protection when the command executes a set-user-ID,
   set-group-ID, or file-capability binary, or changes its effective or
   filesystem user or group IDs.
+
+## v0.9.4 - 2026-12-03
+
+### Fixed
+
+- On macOS, `jig claude launch` and `jig claude homes --usage` can use a
+  home's saved `.credentials.json` when the Keychain is inaccessible. This
+  lets Jig recognize signed-in homes over SSH when the login Keychain is locked.
+- Generated coverage checks reject missing, incomplete, and invalid reports
+  instead of manufacturing empty results or accepting nonnumeric percentages.
+  Astro apps configured with a zero threshold explicitly skip coverage and
+  report that exemption; other apps require a report even at zero.
+- State diagnostics honor the selected Git executable, ignore ambient Git
+  repository/index redirection, and bound child-process time and output.
+- File-budget failure codes use typed causes rather than error-message text.
+
+### Changed
+
+- Adoption writes only `.agent/.cache/adopt/adopt-last.json`. The deprecated
+  `.agent/state/adopt-last.json` compatibility copy and legacy receipt fields
+  are retired after their migration window. Existing legacy files are left
+  untouched; automation must use the canonical cache path.
+- Source-repository budgets now cover shell, Python, JavaScript, and script
+  templates. Existing debt may stay flat or shrink; new oversized files and
+  growth fail the check. Audited source-identity and file-budget modules use
+  explicit imports, and obsolete staging suppressions and the retired source
+  coverage helper are removed.
+
+## v0.9.3 - 2026-11-16
+
+### Added
+
+- `jig claude resume SESSION_ID` finds the Claude home that holds a session and
+  launches `claude --resume SESSION_ID` there, as `jig codex resume` does for
+  Codex. Jig looks for the session's transcript under each discovered home's
+  `projects` directory and keeps the working directory, so Claude resolves the
+  project as usual. A session in `~/.claude` keeps the native default
+  configuration unless `CLAUDE_CONFIG_DIR` currently selects that directory. A
+  session found in several homes, or a single match while another home could
+  not be read, requires `--home HOME`, which also skips the lookup. Arguments
+  after `--` follow the session ID, and `--dry-run --json` reports
+  `command: "claude resume"`.
+
+### Changed
+
+- Upgrade the development toolchain to Rust 1.100.0 and raise the minimum Rust
+  version for Jig and generated Rust library and CLI projects to 1.100.
+
+### Fixed
+
 - Commands that run Git or other tools through Jig, such as
   `jig file-budget`, no longer fail intermittently on busy Linux hosts with
   "the process tree could not be cleaned up safely". After each command, Jig
