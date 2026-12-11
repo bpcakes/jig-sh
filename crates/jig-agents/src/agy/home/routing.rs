@@ -1,6 +1,7 @@
+use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, ErrorKind};
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use cap_fs_ext::MetadataExt;
 
@@ -49,7 +50,36 @@ pub(super) fn is_conventional(parent: &Path, name: &OsStr) -> io::Result<bool> {
     same_entry(parent, name, parent, &conventional)
 }
 
+// Keep a named route (including a profile symlink) when ascending back to it.
+// A symlink to a different tree can also give `..` a parent outside this route.
+fn parent_spelling(path: &Path) -> io::Result<PathBuf> {
+    let parent = path.join("..");
+    let dot = OsStr::new(".");
+    for ancestor in path.ancestors().skip(1) {
+        if same_entry(&parent, dot, ancestor, dot)? {
+            return Ok(ancestor.to_owned());
+        }
+    }
+    parent.canonicalize()
+}
+
+fn directory_spelling(path: &Path) -> io::Result<Cow<'_, Path>> {
+    if !path.components().any(|c| c == Component::ParentDir) {
+        return Ok(Cow::Borrowed(path));
+    }
+    let mut route = PathBuf::new();
+    for component in path.components() {
+        if component == Component::ParentDir {
+            route = parent_spelling(&route)?;
+        } else {
+            route.push(component);
+        }
+    }
+    Ok(Cow::Owned(route))
+}
+
 pub(super) fn selects_native(path: &Path, default: &Path, root: &Path) -> io::Result<bool> {
+    let path = directory_spelling(path)?;
     if path == default {
         return Ok(true);
     }
@@ -68,17 +98,9 @@ pub(super) fn selects_native(path: &Path, default: &Path, root: &Path) -> io::Re
     }
 
     // The same native entry can be reached through the profiles directory.
-    // For a trailing `..`, find the last named directory on the route that
-    // actually denotes this parent. Lexically removing components can cross a symlink.
-    for route in parent.ancestors() {
-        let Some((dir, name)) = route.parent().zip(route.file_name()) else {
-            continue;
-        };
-        if route != parent && !same_entry(route, dot, parent, dot)? {
-            continue;
-        }
-        return Ok(!name.eq_ignore_ascii_case(PROFILES_DIR)
-            || !same_entry(dir, name, &root.join(".config"), OsStr::new(PROFILES_DIR))?);
-    }
-    Ok(true)
+    let Some((dir, name)) = parent.parent().zip(parent.file_name()) else {
+        return Ok(true);
+    };
+    Ok(!name.eq_ignore_ascii_case(PROFILES_DIR)
+        || !same_entry(dir, name, &root.join(".config"), OsStr::new(PROFILES_DIR))?)
 }

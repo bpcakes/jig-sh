@@ -1,5 +1,7 @@
 #![cfg(unix)]
 
+#[path = "agy_launcher/home_resolution.rs"]
+mod home_resolution;
 #[path = "agy_launcher/native_arguments.rs"]
 mod native_arguments;
 #[path = "agy_launcher/profile_routing.rs"]

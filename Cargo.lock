@@ -1628,6 +1628,7 @@ version = "0.9.5-dev"
 dependencies = [
  "anyhow",
  "cap-std",
+ "chrono",
  "clap",
  "crossterm",
  "dirs",

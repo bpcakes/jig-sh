@@ -540,6 +540,8 @@ Claude documents [`CLAUDE_CONFIG_DIR`](https://code.claude.com/docs/en/env-vars)
 
 `jig agy launch` opens the shared home picker. `default` launches the native Antigravity login in `~/.gemini`. For a separate login, select an existing `~/.config/agy-profiles/NAME` or `~/.gemini-NAME` directory. Jig also accepts absolute paths, `~/…`, and explicit relative paths such as `./profile`. Aliases of the same file-login directory share one entry, including Linux bind mounts. If a bare name identifies two different directories, pass the path. Jig reserves `default` and `agy` for the native login. Alternate profiles named `default`, `agy`, or `~` are listed by explicit path. The listed path selects the same login mode, including when a named profile and the native home share a symlink target. Entries under `~/.config/agy-profiles/` use file login even when the profiles directory points to `$HOME`. If the selected directory is removed or replaced, rerun selection to inspect the new profile. A missing native home is available for first launch. A dangling native symlink produces a warning and is excluded from selection. Set `JIG_AGY_BIN` to select the Antigravity executable.
 
+A conventional profile accepts both its suffix and its listed name. For example, `gemini-work` can select either `~/.gemini-work` or `~/.gemini-gemini-work`. If both exist as separate directories, Jig reports an ambiguous name. From inside `~/.gemini/antigravity-cli`, `jig agy launch ..` selects the native login.
+
 ```sh
 mkdir -p -m 700 ~/.config/agy-profiles/work
 jig agy launch work                    # sign in through agy on first use

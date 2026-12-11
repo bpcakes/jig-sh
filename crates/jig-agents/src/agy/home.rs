@@ -9,7 +9,7 @@ use std::sync::{Arc, OnceLock};
 use cap_fs_ext::MetadataExt;
 use cap_std::fs::Dir;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use jig_tui::sanitize_text;
 
 use super::{Agy, native_command};
@@ -177,10 +177,47 @@ fn existing_file_login(path: &Path) -> Result<Option<Home>> {
     }
 }
 
+fn resolve_name(root: &Path, input: &Path) -> Result<Home> {
+    let name = input.as_os_str();
+    let mut paths = vec![
+        prefixed_home(root, name, CONVENTIONAL_PREFIX),
+        root.join(".config").join(PROFILES_DIR).join(input),
+    ];
+    // A listed name like `gemini-work` is also a valid NAME in `.gemini-NAME`.
+    if name
+        .as_encoded_bytes()
+        .starts_with(CONVENTIONAL_PREFIX.as_bytes())
+    {
+        let mut literal = OsString::from(format!(".{CONVENTIONAL_PREFIX}"));
+        literal.push(name);
+        paths.push(root.join(literal));
+    }
+    let mut selected: Option<Home> = None;
+    for path in paths {
+        let Some(home) = existing_file_login(&path)? else {
+            continue;
+        };
+        if let Some(previous) = &selected {
+            anyhow::ensure!(
+                previous.file_login_identity() == home.file_login_identity(),
+                "Ambiguous Antigravity home name '{}'; pass an explicit path",
+                display(input)
+            );
+        } else {
+            selected = Some(home);
+        }
+    }
+    selected.with_context(|| {
+        format!(
+            "Unknown Antigravity home '{}'; see `jig agy homes` or pass an existing path",
+            display(input)
+        )
+    })
+}
+
 pub(super) fn resolve(input: &Path) -> Result<Home> {
     let root = user_root()?;
     let default = root.join(".gemini");
-    let config = root.join(".config");
     anyhow::ensure!(
         !input.as_os_str().is_empty(),
         "Antigravity home must not be empty"
@@ -188,22 +225,7 @@ pub(super) fn resolve(input: &Path) -> Result<Home> {
     let path = if native_alias(input) {
         default.clone()
     } else if is_bare_home_name(input) && input != Path::new("~") {
-        let conventional = prefixed_home(&root, input.as_os_str(), CONVENTIONAL_PREFIX);
-        let profile = config.join(PROFILES_DIR).join(input);
-        return match (
-            existing_file_login(&conventional)?,
-            existing_file_login(&profile)?,
-        ) {
-            (Some(a), Some(b)) if a.file_login_identity() != b.file_login_identity() => bail!(
-                "Ambiguous Antigravity home name '{}'; pass an explicit path",
-                display(input)
-            ),
-            (Some(home), _) | (None, Some(home)) => Ok(home),
-            _ => bail!(
-                "Unknown Antigravity home '{}'; see `jig agy homes` or pass an existing path",
-                display(input)
-            ),
-        };
+        return resolve_name(&root, input);
     } else {
         expand_tilde_path(input, &root).unwrap_or_else(|| input.to_path_buf())
     };
