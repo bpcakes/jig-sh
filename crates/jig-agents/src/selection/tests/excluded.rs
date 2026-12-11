@@ -206,11 +206,13 @@ fn excluded_only_otherwise_eligible_home_returns_no_eligible_home() {
 
 #[test]
 fn winner_excluded_during_revalidation_falls_back_to_next_eligible_candidate() {
-    // Catches failing or returning the excluded winner instead of reclassifying
-    // it and falling back to the next ranked candidate.
+    // Catches failing, returning the excluded winner, or retaining its observed
+    // metadata (including banked_resets) instead of falling back cleanly.
+    let mut native_usage = usage(10.0, 10.0);
+    native_usage["banked_resets"] = json!(7);
     let provider = ExclusionProvider {
         excluded: [false, false],
-        samples: vec![(0, usage(10.0, 10.0)), (1, usage(50.0, 50.0))],
+        samples: vec![(0, native_usage), (1, usage(50.0, 50.0))],
         exclude_native_after_revalidate: true,
         inspect_calls: AtomicUsize::new(0),
         fail_if_inspected: false,
@@ -222,12 +224,10 @@ fn winner_excluded_during_revalidation_falls_back_to_next_eligible_candidate() {
     assert_eq!(selected.report["reason"], "selected");
     assert_eq!(selected.report["selected_index"], 1);
     assert_eq!(selected.report["partial"], false);
-    assert_eq!(
-        selected.report["candidates"][0]["assessment"]["reason"],
-        "excluded"
-    );
-    assert!(selected.report["candidates"][0]["observed_at"].is_null());
-    assert!(selected.report["candidates"][0]["banked_resets"].is_null());
+    let excluded = selected.report["candidates"][0].as_object().unwrap();
+    assert_eq!(excluded["assessment"]["reason"], "excluded");
+    assert_eq!(excluded.get("observed_at"), Some(&Value::Null));
+    assert_eq!(excluded.get("banked_resets"), Some(&Value::Null));
     assert_eq!(
         selected.report["candidates"][1]["assessment"]["reason"],
         "eligible"
@@ -240,9 +240,11 @@ fn winner_excluded_during_revalidation_falls_back_to_next_eligible_candidate() {
 
 #[test]
 fn only_eligible_winner_excluded_during_revalidation_returns_no_eligible_home() {
+    let mut native_usage = usage(10.0, 10.0);
+    native_usage["banked_resets"] = json!(4);
     let provider = ExclusionProvider {
         excluded: [false, false],
-        samples: vec![(0, usage(10.0, 10.0)), (1, usage(100.0, 50.0))],
+        samples: vec![(0, native_usage), (1, usage(100.0, 50.0))],
         exclude_native_after_revalidate: true,
         inspect_calls: AtomicUsize::new(0),
         fail_if_inspected: false,
@@ -252,13 +254,15 @@ fn only_eligible_winner_excluded_during_revalidation_returns_no_eligible_home() 
     let selected = select(&provider, &|| false).unwrap();
     assert_eq!(selected.home, None);
     assert_eq!(selected.report["reason"], "no_eligible_home");
-    assert!(selected.report["selected_index"].is_null());
-    assert_eq!(selected.report["partial"], false);
     assert_eq!(
-        selected.report["candidates"][0]["assessment"]["reason"],
-        "excluded"
+        selected.report.as_object().unwrap().get("selected_index"),
+        Some(&Value::Null)
     );
-    assert!(selected.report["candidates"][0]["observed_at"].is_null());
+    assert_eq!(selected.report["partial"], false);
+    let excluded = selected.report["candidates"][0].as_object().unwrap();
+    assert_eq!(excluded["assessment"]["reason"], "excluded");
+    assert_eq!(excluded.get("observed_at"), Some(&Value::Null));
+    assert_eq!(excluded.get("banked_resets"), Some(&Value::Null));
     assert_eq!(
         selected.report["candidates"][1]["assessment"]["reason"],
         "exhausted"

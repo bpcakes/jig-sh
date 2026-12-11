@@ -35,7 +35,10 @@ pub(super) fn launch<P: AgentProvider>(
             )?;
             return Err(crate::exit::CliExit::reported(1, message).into());
         }
-        bail!("{message}");
+        bail!(
+            "{}",
+            format_human_no_eligible_home(&message, &selection.report)
+        );
     };
     let mut prepared = provider.prepare(&home, args)?;
     prepared.report["selection"] = selection.report;
@@ -92,6 +95,23 @@ pub(super) fn no_eligible_home_message<P: AgentProvider>(report: &Value) -> Stri
             "No eligible {name} home with fresh subscription headroom; inspect `jig {command} homes --usage` or pass HOME explicitly"
         )
     }
+}
+
+pub(super) fn format_human_no_eligible_home(message: &str, report: &Value) -> String {
+    let warnings = report["warnings"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    if warnings.is_empty() {
+        return message.to_owned();
+    }
+    let mut lines = vec![message.to_owned()];
+    for warning in warnings {
+        if let Some(text) = warning.as_str() {
+            lines.push(format!("Warning: {}", jig_tui::sanitize_text(text)));
+        }
+    }
+    lines.join("\n")
 }
 
 fn summary(value: &Value) -> String {

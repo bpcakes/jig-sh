@@ -63,12 +63,16 @@ impl Inspection {
     pub(super) fn inspect_with_file_credentials(
         &self,
         usage_url: &str,
+        mut on_load: impl FnMut(&Home),
         emit: &mut dyn FnMut(usize, Value) -> Result<(), String>,
         cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<(), String> {
         self.inspect_with(
             usage_url,
-            |home, _, _| credentials::read_file(home),
+            |home, _, _| {
+                on_load(home);
+                credentials::read_file(home)
+            },
             emit,
             cancelled,
         )

@@ -5,7 +5,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -20,6 +20,7 @@ use crate::claude::{Home, discover_homes_in, validate_home};
 struct FileUsageInspection {
     inner: Inspection,
     usage_url: String,
+    loaded_credentials: Arc<Mutex<Vec<PathBuf>>>,
 }
 
 impl HomeInspection for FileUsageInspection {
@@ -28,8 +29,17 @@ impl HomeInspection for FileUsageInspection {
         emit: &mut dyn FnMut(usize, Value) -> Result<(), String>,
         cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<(), String> {
-        self.inner
-            .inspect_with_file_credentials(&self.usage_url, emit, cancelled)
+        self.inner.inspect_with_file_credentials(
+            &self.usage_url,
+            |home| {
+                self.loaded_credentials
+                    .lock()
+                    .unwrap()
+                    .push(home.path.clone())
+            },
+            emit,
+            cancelled,
+        )
     }
 }
 
@@ -38,6 +48,7 @@ struct LocalClaudeProvider {
     current: PathBuf,
     current_is_default: bool,
     usage_url: String,
+    loaded_credentials: Arc<Mutex<Vec<PathBuf>>>,
 }
 
 impl AgentProvider for LocalClaudeProvider {
@@ -57,6 +68,7 @@ impl AgentProvider for LocalClaudeProvider {
             inspection: Some(Box::new(FileUsageInspection {
                 inner,
                 usage_url: self.usage_url.clone(),
+                loaded_credentials: self.loaded_credentials.clone(),
             })),
         })
     }
@@ -129,8 +141,9 @@ fn spawn_usage_server(
     let stop = Arc::new(AtomicBool::new(false));
     let stop_thread = stop.clone();
     let handle = std::thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !stop_thread.load(Ordering::Acquire) && Instant::now() < deadline {
+        // Exits promptly when `finish()` or `Drop` sets `stop`, avoiding a
+        // wall-clock cutoff that could expire prematurely on a loaded runner.
+        while !stop_thread.load(Ordering::Acquire) {
             match listener.accept() {
                 Ok((mut stream, _)) => {
                     stream.set_nonblocking(false).unwrap();
@@ -201,15 +214,23 @@ fn claude_auto_selection_skips_excluded_home_with_real_usage_endpoint() {
     .to_string();
 
     let server = spawn_usage_server(vec![("worker-token", worker_body)], |_| {});
+    let loaded = Arc::new(Mutex::new(Vec::new()));
     let provider = LocalClaudeProvider {
         root: root.to_path_buf(),
         current: root.join(".claude"),
         current_is_default: true,
         usage_url: server.url.clone(),
+        loaded_credentials: loaded.clone(),
     };
 
     let selected = crate::selection::select(&provider, &|| false).unwrap();
     let requests = server.finish();
+
+    assert_eq!(
+        *loaded.lock().unwrap(),
+        vec![root.join(".claude-worker")],
+        "excluded homes must skip credential loading during --auto"
+    );
 
     assert_eq!(requests.len(), 1);
     assert!(requests[0].contains("worker-token"), "{requests:?}");
@@ -264,6 +285,7 @@ fn claude_auto_selection_does_not_fall_back_to_excluded_home_when_others_are_exh
         current: root.join(".claude"),
         current_is_default: true,
         usage_url: server.url.clone(),
+        loaded_credentials: Arc::new(Mutex::new(Vec::new())),
     };
     let none = crate::selection::select(&provider, &|| false).unwrap();
     let requests = server.finish();
@@ -332,16 +354,24 @@ fn claude_auto_selection_rechecks_markers_created_mid_inspection() {
             }
         },
     );
+    let loaded = Arc::new(Mutex::new(Vec::new()));
     let provider = LocalClaudeProvider {
         root: root.to_path_buf(),
         current: root.join(".claude"),
         current_is_default: true,
         usage_url: server.url.clone(),
+        loaded_credentials: loaded.clone(),
     };
 
     let selected = crate::selection::select(&provider, &|| false).unwrap();
     let requests = server.finish();
 
+    // Proves gamma was skipped before credential loading, not merely before HTTP.
+    assert_eq!(
+        *loaded.lock().unwrap(),
+        vec![root.join(".claude-alpha"), root.join(".claude-beta")],
+        "home marked before its turn must skip credential loading"
+    );
     assert_eq!(requests.len(), 2, "{requests:?}");
     assert!(
         !requests.iter().any(|req| req.contains("gamma-token")),
@@ -397,6 +427,7 @@ fn interactive_discovery_still_inspects_excluded_homes_for_picker_display() {
     inspection
         .inspect_with_file_credentials(
             &server.url,
+            |_| {},
             &mut |index, details| {
                 emitted.push((index, details));
                 Ok(())

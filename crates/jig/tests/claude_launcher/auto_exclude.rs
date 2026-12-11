@@ -1,25 +1,20 @@
 use std::fs;
 use std::os::unix::fs::symlink;
-use std::path::Path;
-use std::process::{Command, Stdio};
 
 use serde_json::Value;
 
 use super::{executable, jig, report, support};
 
-fn jig_without_oauth_override(root: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_jig"));
-    command
-        .env_clear()
-        .env("PATH", std::env::var_os("PATH").unwrap())
-        .env("HOME", root)
-        .current_dir(root)
-        .stdin(Stdio::null());
-    command
+fn assert_explicit_null(object: &Value, key: &str) {
+    assert_eq!(
+        object.as_object().unwrap().get(key),
+        Some(&Value::Null),
+        "expected explicit null key {key:?} in {object}"
+    );
 }
 
 #[test]
-fn claude_homes_and_usage_report_show_excluded_homes() {
+fn claude_homes_show_excluded_homes() {
     let temp = support::tempdir().unwrap();
     let root = temp.path();
     fs::create_dir(root.join(".claude-reserved")).unwrap();
@@ -59,6 +54,15 @@ fn claude_homes_and_usage_report_show_excluded_homes() {
         .find(|line| line.contains("claude-work"))
         .unwrap();
     assert!(!work_line.contains("[excluded from --auto]"), "{work_line}");
+}
+
+#[test]
+fn claude_homes_usage_report_still_inspects_excluded_homes() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    fs::create_dir(root.join(".claude-reserved")).unwrap();
+    fs::create_dir(root.join(".claude-work")).unwrap();
+    fs::write(root.join(".claude-reserved/.jig-no-auto"), "").unwrap();
 
     let usage_json = report(
         jig(root)
@@ -67,8 +71,21 @@ fn claude_homes_and_usage_report_show_excluded_homes() {
             .unwrap(),
     );
     assert_eq!(usage_json["usage_included"], true);
-    assert_eq!(usage_json["homes"][1]["name"], "claude-reserved");
-    assert_eq!(usage_json["homes"][1]["auto_excluded"], true);
+    let reserved_usage = &usage_json["homes"][1];
+    assert_eq!(reserved_usage["name"], "claude-reserved");
+    assert_eq!(reserved_usage["auto_excluded"], true);
+    // Catches skipping excluded homes during `homes --usage` inspection.
+    assert_eq!(reserved_usage["status"], "unknown");
+    assert_eq!(reserved_usage["rate_limits"], serde_json::json!([]));
+    assert!(
+        reserved_usage["inspection_error"]
+            .as_str()
+            .unwrap()
+            .contains("CLAUDE_CODE_OAUTH_TOKEN"),
+        "{reserved_usage}"
+    );
+    assert_explicit_null(reserved_usage, "account");
+    assert_explicit_null(reserved_usage, "usage_error");
     assert_eq!(usage_json["homes"][2]["auto_excluded"], false);
 
     let usage_human = jig(root)
@@ -77,12 +94,19 @@ fn claude_homes_and_usage_report_show_excluded_homes() {
         .unwrap();
     assert!(usage_human.status.success());
     let usage_text = String::from_utf8(usage_human.stdout).unwrap();
+    let usage_lines = usage_text.lines().collect::<Vec<_>>();
+    let reserved_pos = usage_lines
+        .iter()
+        .position(|line| line.contains("claude-reserved"))
+        .unwrap();
     assert!(
-        usage_text
-            .lines()
-            .find(|line| line.contains("claude-reserved"))
-            .unwrap()
-            .contains("[excluded from --auto]"),
+        usage_lines[reserved_pos].contains("[excluded from --auto]"),
+        "{usage_text}"
+    );
+    assert!(
+        usage_lines
+            .get(reserved_pos + 1)
+            .is_some_and(|line| line.contains("Usage unavailable:")),
         "{usage_text}"
     );
 }
@@ -94,9 +118,10 @@ fn auto_launch_fails_with_excluded_reason_when_only_excluded_homes_exist() {
     fs::create_dir(root.join(".claude")).unwrap();
     fs::write(root.join(".claude/.jig-no-auto"), "").unwrap();
 
-    // Single excluded home: clean env without CLAUDE_CODE_OAUTH_TOKEN also proves
-    // all-excluded selection skips credential and Keychain probing.
-    let single = jig_without_oauth_override(root)
+    // Uses jig(root) (which sets CLAUDE_CODE_OAUTH_TOKEN) so regressions never
+    // consult the host macOS Keychain; zero-probe guarantees are proven in
+    // jig-agents unit tests.
+    let single = jig(root)
         .args(["claude", "launch", "--auto", "--dry-run", "--json"])
         .output()
         .unwrap();
@@ -113,15 +138,14 @@ fn auto_launch_fails_with_excluded_reason_when_only_excluded_homes_exist() {
         "{body}"
     );
     assert_eq!(body["selection"]["reason"], "no_eligible_home");
-    assert!(body["selection"]["selected_index"].is_null());
+    assert_explicit_null(&body["selection"], "selected_index");
     assert_eq!(body["selection"]["partial"], false);
-    assert_eq!(
-        body["selection"]["candidates"][0]["assessment"]["reason"],
-        "excluded"
-    );
-    assert!(body["selection"]["candidates"][0]["observed_at"].is_null());
-    assert!(body["selection"]["candidates"][0]["assessment"]["remaining_percent"].is_null());
-    assert!(body["selection"]["candidates"][0]["assessment"]["limiting_window"].is_null());
+    let candidate = &body["selection"]["candidates"][0];
+    assert_eq!(candidate["assessment"]["reason"], "excluded");
+    assert_explicit_null(candidate, "observed_at");
+    assert_explicit_null(candidate, "banked_resets");
+    assert_explicit_null(&candidate["assessment"], "remaining_percent");
+    assert_explicit_null(&candidate["assessment"], "limiting_window");
 
     // Real --auto launch must fail without executing Claude (catches launching an excluded home).
     let launched_marker = root.join("launched");
@@ -129,7 +153,7 @@ fn auto_launch_fails_with_excluded_reason_when_only_excluded_homes_exist() {
         root.join("claude-stub"),
         "#!/bin/sh\ntouch \"$JIG_TEST_MARKER\"\n",
     );
-    let real_launch = jig_without_oauth_override(root)
+    let real_launch = jig(root)
         .args(["claude", "launch", "--auto"])
         .env("JIG_CLAUDE_BIN", &stub)
         .env("JIG_TEST_MARKER", &launched_marker)
@@ -145,7 +169,7 @@ fn auto_launch_fails_with_excluded_reason_when_only_excluded_homes_exist() {
 
     // Setting CLAUDE_CONFIG_DIR to ~/.claude emits two launch modes for the same
     // directory; the message must still report one excluded home, not two.
-    let dual_mode = jig_without_oauth_override(root)
+    let dual_mode = jig(root)
         .env("CLAUDE_CONFIG_DIR", root.join(".claude"))
         .args(["claude", "launch", "--auto", "--dry-run", "--json"])
         .output()
@@ -177,7 +201,7 @@ fn auto_launch_reports_plural_count_when_multiple_excluded_homes_exist() {
     fs::create_dir(root.join(".claude-reserved")).unwrap();
     fs::write(root.join(".claude-reserved/.jig-no-auto"), "").unwrap();
 
-    let multi = jig_without_oauth_override(root)
+    let multi = jig(root)
         .args(["claude", "launch", "--auto", "--dry-run", "--json"])
         .output()
         .unwrap();
@@ -230,7 +254,9 @@ fn auto_launch_reports_excluded_candidate_alongside_ineligible_homes() {
     assert_eq!(candidates[0]["assessment"]["reason"], "inspection_error");
     assert_eq!(candidates[1]["name"], "claude-reserved");
     assert_eq!(candidates[1]["assessment"]["reason"], "excluded");
-    assert!(candidates[1]["observed_at"].is_null());
+    assert_explicit_null(&candidates[1], "observed_at");
+    assert_explicit_null(&candidates[1]["assessment"], "remaining_percent");
+    assert_explicit_null(&candidates[1]["assessment"], "limiting_window");
     assert_eq!(candidates[2]["name"], "claude-work");
     assert_eq!(candidates[2]["assessment"]["reason"], "inspection_error");
 }
@@ -329,7 +355,7 @@ fn non_regular_auto_exclude_marker_fails_closed_with_warning_in_cli() {
             .all(|home| home["auto_excluded"] == true)
     );
 
-    let auto = jig_without_oauth_override(root)
+    let auto = jig(root)
         .args(["claude", "launch", "--auto", "--dry-run", "--json"])
         .output()
         .unwrap();
@@ -343,5 +369,17 @@ fn non_regular_auto_exclude_marker_fails_closed_with_warning_in_cli() {
             .unwrap()
             .iter()
             .all(|candidate| candidate["assessment"]["reason"] == "excluded")
+    );
+
+    // Human --auto --dry-run failure must also surface the malformed-marker warnings.
+    let human = jig(root)
+        .args(["claude", "launch", "--auto", "--dry-run"])
+        .output()
+        .unwrap();
+    assert_eq!(human.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&human.stderr);
+    assert!(
+        stderr.contains("Warning: Claude auto-exclusion marker is not a regular file"),
+        "{stderr}"
     );
 }

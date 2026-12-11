@@ -99,7 +99,7 @@ Providers may mark a discovered choice `auto_excluded` and implement
 headless usage inspection, receive `reason: "excluded"`, and never become eligible
 or mark the decision `partial`. Claude sets this from a `.jig-no-auto` marker file
 inside a home directory, failing closed with a warning when the marker is non-regular
-or unreadable. Missing or invalid quota is ineligible. Additional model-specific windows are
+or its metadata cannot be inspected. Missing or invalid quota is ineligible. Additional model-specific windows are
 included conservatively; forwarded agent arguments are not parsed for model or
 configuration selection. Claude normalizes `weekly_scoped` rows from `limits[]`
 without requiring a model ID, so Fable allowances survive into assessment.

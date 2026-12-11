@@ -304,3 +304,33 @@ fn no_eligible_home_message_explains_excluded_homes() {
         "No eligible Example Agent home with fresh subscription headroom (1 home excluded from --auto); inspect `jig example-agent homes --usage` or pass HOME explicitly"
     );
 }
+
+#[test]
+fn human_no_eligible_home_output_appends_sanitized_discovery_warnings() {
+    let base = "No eligible Claude home for --auto (the only discovered home is excluded from --auto); inspect `jig claude homes` or pass HOME explicitly";
+    assert_eq!(
+        automatic::format_human_no_eligible_home(base, &json!({"warnings": []})),
+        base
+    );
+    let with_warnings = automatic::format_human_no_eligible_home(
+        base,
+        &json!({
+            "warnings": [
+                "Claude auto-exclusion marker is not a regular file: /tmp/ExampleHome/.claude/.jig-no-auto",
+                "unsafe\u{1b}[31m\ncontrol"
+            ]
+        }),
+    );
+    assert!(with_warnings.starts_with(base), "{with_warnings}");
+    assert!(
+        with_warnings.contains(
+            "\nWarning: Claude auto-exclusion marker is not a regular file: /tmp/ExampleHome/.claude/.jig-no-auto"
+        ),
+        "{with_warnings}"
+    );
+    assert!(
+        with_warnings.contains("\nWarning: unsafe\u{fffd}[31m\u{fffd}control"),
+        "{with_warnings}"
+    );
+    assert!(!with_warnings.contains('\u{1b}'));
+}
