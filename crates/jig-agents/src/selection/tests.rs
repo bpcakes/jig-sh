@@ -6,6 +6,7 @@ use crate::agent_provider::{Choice, HomeInspection, Metadata, PreparedLaunch};
 
 mod banked_resets;
 mod claude_usage;
+mod excluded;
 mod timing;
 
 struct ExampleProvider {
@@ -46,6 +47,7 @@ impl AgentProvider for ExampleProvider {
                     path: "/tmp/ExampleHome".into(),
                     name: format!("example-{index}"),
                     current: index == 0,
+                    auto_excluded: false,
                     details: vec![],
                 })
                 .collect(),

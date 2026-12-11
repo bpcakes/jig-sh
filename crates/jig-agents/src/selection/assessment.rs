@@ -5,6 +5,7 @@ use serde_json::Value;
 #[serde(rename_all = "snake_case")]
 pub(super) enum Reason {
     Eligible,
+    Excluded,
     InspectionUnavailable,
     InspectionError,
     SignedOut,

@@ -31,47 +31,7 @@ impl AgentProvider for Claude {
 
     fn discover(&self, mode: InspectionMode) -> Result<Discovery<Self::Home>> {
         let homes = super::discover_homes()?;
-        let selections = homes.selections();
-        let choices = selections
-            .iter()
-            .map(|home| Choice {
-                selection: home.clone(),
-                path: home.path.clone(),
-                name: format!(
-                    "{}{}",
-                    crate::home_paths::home_name(&home.path),
-                    if home.default_config {
-                        " [default config]"
-                    } else {
-                        ""
-                    }
-                ),
-                current: homes.is_current(home),
-                details: vec![
-                    (
-                        "Configuration".into(),
-                        if home.default_config {
-                            "Native default".into()
-                        } else {
-                            "Explicit override".into()
-                        },
-                    ),
-                    (
-                        "CLAUDE_CONFIG_DIR".into(),
-                        if home.default_config {
-                            "unset".into()
-                        } else {
-                            home.path.to_string_lossy().into_owned()
-                        },
-                    ),
-                ],
-            })
-            .collect();
-        Ok(Discovery {
-            choices,
-            warnings: homes.warnings,
-            inspection: Some(Box::new(super::usage::Inspection::new(selections, mode))),
-        })
+        Ok(discover_from_homes(homes, mode))
     }
 
     fn revalidate(&self, home: &Self::Home) -> Result<Self::Home> {
@@ -80,6 +40,10 @@ impl AgentProvider for Claude {
         } else {
             super::validate_home(&home.path)
         }
+    }
+
+    fn is_auto_excluded(&self, home: &Self::Home) -> bool {
+        super::inspect_auto_exclude(&home.path).0
     }
 
     fn prepare(&self, home: &Self::Home, args: &[OsString]) -> Result<PreparedLaunch> {
@@ -131,4 +95,83 @@ impl HomeInspection for super::usage::Inspection {
     ) -> Result<(), String> {
         self.inspect(emit, cancelled)
     }
+}
+
+pub(super) fn discover_from_homes(
+    homes: super::Homes,
+    mode: InspectionMode,
+) -> Discovery<super::Home> {
+    let (choices, warnings, inspection) = discover_with_inspection(homes, mode);
+    Discovery {
+        choices,
+        warnings,
+        inspection: Some(Box::new(inspection)),
+    }
+}
+
+pub(super) fn discover_with_inspection(
+    homes: super::Homes,
+    mode: InspectionMode,
+) -> (
+    Vec<Choice<super::Home>>,
+    Vec<String>,
+    super::usage::Inspection,
+) {
+    let selections = homes.selections();
+    let mut choices = Vec::with_capacity(selections.len());
+    let mut inspected = Vec::with_capacity(selections.len());
+    for (index, home) in selections.into_iter().enumerate() {
+        let auto_excluded = homes.is_auto_excluded(&home);
+        let mut details = vec![
+            (
+                "Configuration".into(),
+                if home.default_config {
+                    "Native default".into()
+                } else {
+                    "Explicit override".into()
+                },
+            ),
+            (
+                "CLAUDE_CONFIG_DIR".into(),
+                if home.default_config {
+                    "unset".into()
+                } else {
+                    home.path.to_string_lossy().into_owned()
+                },
+            ),
+        ];
+        if auto_excluded {
+            details.push((
+                "Auto selection".into(),
+                format!("Excluded ({})", super::AUTO_EXCLUDE_MARKER),
+            ));
+        }
+        // Interactive launches still inspect excluded homes for display; headless
+        // `--auto` skips them so excluded accounts are never probed or delayed.
+        if mode == InspectionMode::Interactive || !auto_excluded {
+            inspected.push((index, home.clone()));
+        }
+        choices.push(Choice {
+            name: format!(
+                "{}{}",
+                crate::home_paths::home_name(&home.path),
+                if home.default_config {
+                    " [default config]"
+                } else {
+                    ""
+                }
+            ),
+            current: homes.is_current(&home),
+            auto_excluded,
+            path: home.path.clone(),
+            selection: home,
+            details,
+        });
+    }
+    let inspection = if mode == InspectionMode::Headless {
+        super::usage::Inspection::for_auto_selection(inspected, mode)
+    } else {
+        super::usage::Inspection::indexed(inspected, mode)
+    };
+    (choices, homes.warnings, inspection)
 }

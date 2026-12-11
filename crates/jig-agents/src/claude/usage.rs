@@ -20,13 +20,30 @@ pub(super) const SUBSCRIPTION_BUCKET: &str = "claude";
 const CANCELLED: &str = "Claude usage inspection was cancelled";
 
 pub struct Inspection {
-    homes: Vec<Home>,
+    homes: Vec<(usize, Home)>,
     mode: InspectionMode,
+    skip_excluded: bool,
 }
 
 impl Inspection {
     pub fn new(homes: Vec<Home>, mode: InspectionMode) -> Self {
-        Self { homes, mode }
+        Self::indexed(homes.into_iter().enumerate().collect(), mode)
+    }
+
+    pub fn indexed(homes: Vec<(usize, Home)>, mode: InspectionMode) -> Self {
+        Self {
+            homes,
+            mode,
+            skip_excluded: false,
+        }
+    }
+
+    pub fn for_auto_selection(homes: Vec<(usize, Home)>, mode: InspectionMode) -> Self {
+        Self {
+            homes,
+            mode,
+            skip_excluded: true,
+        }
     }
 
     pub fn inspect(
@@ -34,16 +51,63 @@ impl Inspection {
         emit: &mut dyn FnMut(usize, Value) -> Result<(), String>,
         cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<(), String> {
+        self.inspect_with(
+            http::USAGE_URL,
+            |home, mode, cancelled| credentials::load(home, mode, cancelled),
+            emit,
+            cancelled,
+        )
+    }
+
+    #[cfg(test)]
+    pub(super) fn inspect_with_file_credentials(
+        &self,
+        usage_url: &str,
+        mut on_load: impl FnMut(&Home),
+        emit: &mut dyn FnMut(usize, Value) -> Result<(), String>,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(), String> {
+        self.inspect_with(
+            usage_url,
+            |home, _, _| {
+                on_load(home);
+                credentials::read_file(home)
+            },
+            emit,
+            cancelled,
+        )
+    }
+
+    fn inspect_with<L>(
+        &self,
+        usage_url: &str,
+        mut load_credential: L,
+        emit: &mut dyn FnMut(usize, Value) -> Result<(), String>,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(), String>
+    where
+        L: FnMut(
+            &Home,
+            InspectionMode,
+            &(dyn Fn() -> bool + Sync),
+        ) -> Result<credentials::Credential, String>,
+    {
+        if self.homes.is_empty() {
+            return Ok(());
+        }
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|_| "Could not initialize Claude usage inspection")?;
         let client = http::client()?;
-        for (index, home) in self.homes.iter().enumerate() {
+        for (index, home) in &self.homes {
             if cancelled() {
                 break;
             }
-            let details = match credentials::load(home, self.mode, cancelled) {
+            if self.skip_excluded && super::inspect_auto_exclude(&home.path).0 {
+                continue;
+            }
+            let details = match load_credential(home, self.mode, cancelled) {
                 Ok(credential) => {
                     let usage = if let Some(error) =
                         credential.usage_error(chrono::Utc::now().timestamp_millis())
@@ -54,7 +118,7 @@ impl Inspection {
                             .block_on(http::fetch(
                                 &client,
                                 &credential.access_token,
-                                http::USAGE_URL,
+                                usage_url,
                                 cancelled,
                             ))
                             .and_then(|value| normalize::limits(&value))
@@ -68,7 +132,7 @@ impl Inspection {
             if cancelled() {
                 break;
             }
-            emit(index, details)?;
+            emit(*index, details)?;
         }
         Ok(())
     }

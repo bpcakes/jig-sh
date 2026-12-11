@@ -54,6 +54,7 @@ impl AgentProvider for Codex {
                 path: home.path,
                 name: home.name,
                 current: home.current,
+                auto_excluded: false,
                 details: Vec::new(),
             })
             .collect::<Vec<_>>();

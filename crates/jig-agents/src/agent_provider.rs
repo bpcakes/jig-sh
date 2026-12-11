@@ -33,6 +33,7 @@ pub struct Choice<H> {
     pub path: PathBuf,
     pub name: String,
     pub current: bool,
+    pub auto_excluded: bool,
     pub details: Vec<(String, String)>,
 }
 
@@ -72,6 +73,10 @@ pub trait AgentProvider {
     fn discover(&self, mode: InspectionMode) -> Result<Discovery<Self::Home>>;
     /// Recheck a choice after the interactive wait, retaining provider-specific modes.
     fn revalidate(&self, home: &Self::Home) -> Result<Self::Home>;
+    /// Recheck whether a validated choice is excluded from automatic selection.
+    fn is_auto_excluded(&self, _home: &Self::Home) -> bool {
+        false
+    }
     /// Prepare exact argv/environment and a display-only report without spawning or reading auth.
     fn prepare(&self, home: &Self::Home, args: &[OsString]) -> Result<PreparedLaunch>;
     /// Providers retain their established report schema and inspection scheduling policy.
