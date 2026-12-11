@@ -1,8 +1,8 @@
-use super::state::{AttemptRecord, LeaseRecord};
-use super::workflow::ResolvedWorkflow;
+use crate::state::{AttemptRecord, LeaseRecord};
+use crate::workflow::ResolvedWorkflow;
 
-pub(super) fn lease_status(lease: &LeaseRecord) -> jig_dashboard::LoopLease {
-    jig_dashboard::LoopLease {
+pub(super) fn lease_status(lease: &LeaseRecord) -> crate::status::LoopLease {
+    crate::status::LoopLease {
         key: lease.key.clone(),
         owner: lease.owner.clone(),
         acquired_at_ms: lease.acquired_at_ms,
@@ -10,8 +10,8 @@ pub(super) fn lease_status(lease: &LeaseRecord) -> jig_dashboard::LoopLease {
     }
 }
 
-pub(super) fn attempt_status(attempt: &AttemptRecord) -> jig_dashboard::StatusLoopAttempt {
-    jig_dashboard::StatusLoopAttempt {
+pub(super) fn attempt_status(attempt: &AttemptRecord) -> crate::status::StatusLoopAttempt {
+    crate::status::StatusLoopAttempt {
         key: attempt.key.clone(),
         workflow_id: attempt.workflow_id.clone(),
         item_key: attempt.item_key.clone(),
@@ -26,8 +26,8 @@ pub(super) fn attempt_status(attempt: &AttemptRecord) -> jig_dashboard::StatusLo
     }
 }
 
-pub(super) fn workflow_status(workflow: &ResolvedWorkflow) -> jig_dashboard::StatusLoopWorkflow {
-    jig_dashboard::StatusLoopWorkflow {
+pub(super) fn workflow_status(workflow: &ResolvedWorkflow) -> crate::status::StatusLoopWorkflow {
+    crate::status::StatusLoopWorkflow {
         id: workflow.id.clone(),
         kind: workflow.kind.clone(),
         enabled: workflow.enabled,
@@ -42,7 +42,7 @@ pub(super) fn workflow_status(workflow: &ResolvedWorkflow) -> jig_dashboard::Sta
         schedule: workflow
             .schedule
             .as_ref()
-            .map(|schedule| jig_dashboard::LoopSchedule {
+            .map(|schedule| crate::status::LoopSchedule {
                 cron: schedule.expression().to_string(),
                 timezone: schedule.timezone_name().to_string(),
             }),
@@ -51,7 +51,7 @@ pub(super) fn workflow_status(workflow: &ResolvedWorkflow) -> jig_dashboard::Sta
         codex_task: workflow
             .codex_task
             .as_ref()
-            .map(|task| jig_dashboard::LoopCodexTask {
+            .map(|task| crate::status::LoopCodexTask {
                 prompt_file: task.prompt_file.display().to_string(),
                 model: task.model.clone(),
                 sandbox: task.sandbox.clone(),

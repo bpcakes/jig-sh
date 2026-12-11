@@ -13,7 +13,7 @@ Without `.jig/runtime-version`, `_commit` selects the source revision when the i
 
 Runtime seeding selects Bash and its helper-command path as one platform policy. Linux and macOS accept only root-owned, non-writable Bash and helper directories, preventing repository-local and unrelated ambient directories from entering the seeding path.
 
-State hygiene commands, first-run setup, the unified doctor, status aggregation, agent-home selection, and agent tooling checks are runtime-owned conveniences. They are available through commands such as `scripts/jig setup`, `scripts/jig doctor`, `scripts/jig status`, `scripts/jig state ...`, `scripts/jig codex ...`, and `scripts/jig agent doctor`, but are not individually declared in `.agent/jig-contract.json`. Contract v9 is the current compatibility epoch. Contract v8 remains supported with its `.jig.toml` `[work]` section, contract v6 with its original component-aggregate affected selection, and versions 2 through 5 through the legacy repository projection. Breaking changes require a contract bump or an explicit end of support for the affected surface. MCP support and the retired structured-work runtime end in every epoch; see [Removed MCP Surface](#removed-mcp-surface) and [Removed Work Commands](#removed-work-commands).
+State hygiene commands, first-run setup, the unified doctor, run inspection, agent-home selection, and agent tooling checks are runtime-owned conveniences. They are available through commands such as `scripts/jig setup`, `scripts/jig doctor`, `scripts/jig status run RUN_ID`, `scripts/jig state ...`, `scripts/jig codex ...`, and `scripts/jig agent doctor`, but are not individually declared in `.agent/jig-contract.json`. Contract v9 is the current compatibility epoch. Contract v8 remains supported with its `.jig.toml` `[work]` section, contract v6 with its original component-aggregate affected selection, and versions 2 through 5 through the legacy repository projection. Breaking changes require a contract bump or an explicit end of support for the affected surface. MCP support and the retired structured-work runtime end in every epoch; see [Removed MCP Surface](#removed-mcp-surface) and [Removed Work Commands](#removed-work-commands).
 
 The command surfaces differ in contract stability and in what they record:
 
@@ -22,11 +22,11 @@ The command surfaces differ in contract stability and in what they record:
 | `check` / `run` | yes | run history | no |
 | `loop` | runtime-owned | occurrence evidence | yes |
 | `state` | runtime-owned | no | partly |
-| `status` / `ui` | runtime-owned | no | partly |
+| `status run RUN_ID` | runtime-owned | reconciles abandoned runs | yes |
 | `dev` / `proxy` | runtime-owned | no | yes |
 | `vault` | runtime-owned | no | yes |
 
-CLI commands print human-readable output by default. Long-running human-mode commands collect bounded child-output previews, phase changes, and periodic heartbeats while supervised work runs, then make a deadline-bounded best-effort write of that progress to stderr after supervised execution returns and before any restored terminating signal is redelivered. A stalled presentation sink may therefore lose the remaining preview, but it cannot indefinitely delay command completion or signal retirement. Because delivery is deferred, heartbeat wording is historical (for example, a phase “reached 25s”) rather than a claim that it is still running when rendered. The deferred boundary keeps transport backpressure from suspending timeout, cancellation, or cleanup and preserves already-collected progress during ordinary interruption. Pass global `--json` for structured automation output (for example `scripts/jig doctor --json`, `scripts/jig status --json`, or `scripts/jig state summary --json`); JSON mode disables that human progress output. Usage and pre-output command failures in JSON mode write one object to stdout with `ok: false`, `error.kind` (`usage` or `command_failed`), `error.message`, and `exit_status`, while preserving the nonzero process status. Commands that already emitted JSON do not append a second error document. `scripts/jig status --tui` is an explicit interactive consumer and conflicts with `--json`; it requires terminal stdin and stdout. For other commands, output selection is independent of interactivity: `--json` does not suppress terminal prompts. For init automation, `--defaults` applies documented project-shape defaults but can still prompt for initial vault setup; pass `--no-vault`, or have the operator supply `JIG_VAULT_PASSPHRASE` through automation outside any agent session, when that must be noninteractive; agents must not request, choose, or set the passphrase. `--no-input` and implicit non-terminal execution require an explicit complete shape such as `--preset harness-only`; stored `harness_footprint = "minimal"` is also a complete harness-only shape. Human text and TUI presentation are for terminal use and are not stable machine-readable contract output; automation should pass `--json`.
+CLI commands print human-readable output by default. Long-running human-mode commands collect bounded child-output previews, phase changes, and periodic heartbeats while supervised work runs, then make a deadline-bounded best-effort write of that progress to stderr after supervised execution returns and before any restored terminating signal is redelivered. A stalled presentation sink may therefore lose the remaining preview, but it cannot indefinitely delay command completion or signal retirement. Because delivery is deferred, heartbeat wording is historical (for example, a phase “reached 25s”) rather than a claim that it is still running when rendered. The deferred boundary keeps transport backpressure from suspending timeout, cancellation, or cleanup and preserves already-collected progress during ordinary interruption. Pass global `--json` for structured automation output (for example `scripts/jig doctor --json`, `scripts/jig status run RUN_ID --json`, or `scripts/jig state summary --json`); JSON mode disables that human progress output. Usage and pre-output command failures in JSON mode write one object to stdout with `ok: false`, `error.kind` (`usage` or `command_failed`), `error.message`, and `exit_status`, while preserving the nonzero process status. Commands that already emitted JSON do not append a second error document. Output selection is independent of interactivity: `--json` does not suppress terminal prompts. For init automation, `--defaults` applies documented project-shape defaults but can still prompt for initial vault setup; pass `--no-vault`, or have the operator supply `JIG_VAULT_PASSPHRASE` through automation outside any agent session, when that must be noninteractive; agents must not request, choose, or set the passphrase. `--no-input` and implicit non-terminal execution require an explicit complete shape such as `--preset harness-only`; stored `harness_footprint = "minimal"` is also a complete harness-only shape. Human text and TUI presentation are for terminal use and are not stable machine-readable contract output; automation should pass `--json`.
 
 Contract v4 introduced structured runtime identity through `runtime_version`, and later epochs retain it. The former `jig_version` key remains as a compatibility alias in `info`, `doctor`, and UI snapshots: it contains the legacy generated pin for v2/v3 repositories and is `null` for v4 and later repositories. Doctor runtime data likewise retains deprecated `current_version`, `launcher_version`, and `config_jig_version` aliases alongside the clearer epoch-aware fields.
 
@@ -78,8 +78,6 @@ emits one `schema_version: 1` document with `ok: false`, the launch `command`,
 `exit_status: 1`, then exits with status 1. Earlier discovery or supervision
 failures use the usual structured CLI error protocol. Real launches still reject
 Jig's `--json`; child flags after `--` are passed through unchanged.
-
-`scripts/jig status --json` returns a runtime-owned local aggregate with `schema_version: 4`. Its top-level sections are `repository`, `loops`, and `errors`. Top-level `ok: true` means inspection completed, while `outcome` is `complete` or `partial`. Dirty repositories are observed facts rather than collection errors. Schema version 4 replaced each scheduled occurrence's `worker_receipt_id` with the boolean `worker_invoked`. Schema version 3 removed the `work` section, which reported work plans, sessions, decisions, and gates. The aggregate schema version is independent of generated `contract_version`.
 
 `scripts/jig info --commands --json` returns the runtime-owned command-availability inventory with `command: "info commands"` and `schema_version: 4`. Its `commands` array follows the visible root-command order and each entry contains `name`, `category`, `status`, `reason_code`, `reason`, and `next_step`. Schema version 4 adds foreground `run` availability and upgrade guidance; schema version 3 added the backend-neutral `migration` command family; schema version 2 grouped migration authoring under `sqlx`, and schema version 1 described the legacy flattened roots. The stable status values are `ready`, `not_configured`, `needs_setup`, and `unavailable`; reason codes are stable within a schema version, while human-facing reason and remediation text may improve without a schema-version change. Status describes whether the root command's primary workflow can dispatch, not whether every argument combination or command-specific preflight will succeed. Setup, status, stop, and diagnostic subcommands or flags can therefore remain usable when the root entry is not ready. Ready entries have null `reason_code`, `reason`, and `next_step` fields.
 
@@ -357,53 +355,9 @@ invalid arguments still require attention. These are diagnostic hints, not
 aliases or automatic retries. Standard error envelope fields and exit statuses
 remain unchanged.
 
-## Dashboard And Status Output
+## Removed Repository Dashboard
 
-`jig ui` and `jig status --tui` are one unified read-only terminal dashboard. Upgrading from 0.3.0 replaces the browser dashboard and external status providers. Remove retired `[status]` and `[[status.providers]]` tables as described in [Configuration](configuration.md#accepted-key-summary). Callers that still need the 0.3.0 browser transport must stay on that release.
-
-The full-screen output from `scripts/jig ui` and `scripts/jig status --tui` is human-only and requires terminal stdin and stdout. `jig ui` starts the unified three-tab dashboard on Timeline; `jig status --tui` starts the same implementation on Status. Both are read-only and record nothing. Redirected interactive use exits nonzero with guidance to select one of the JSON forms below.
-
-`scripts/jig --json ui` emits one local recorder document. Every listed root field is present:
-
-| Document | Root fields, in serialization order |
-| --- | --- |
-| Recorder | `ok`, `command`, `schema_version`, `generated_at_ms`, `epoch_id`, `repo`, `harness`, `failures`, `target_stats`, `loops`, `timeline`, `timeline_show`, `timeline_limit`, `limits`, `errors` |
-| Status | `ok`, `command`, `schema_version`, `observed_at_ms`, `outcome`, `repository`, `loops`, `errors` |
-
-For the recorder document, `ok` is boolean and is `true` for a successfully emitted snapshot; `command` is the string `"ui"`; `schema_version` is the unsigned integer `4`; timestamps and epoch identities are unsigned integers. Observation and `limits` fields are objects, collection fields and `errors` are arrays, and identity/status/filter fields are strings unless their DTO says otherwise. `loops` is an object-or-null field and remains present when null. Empty arrays remain present.
-
-The recorder reads finished targets from run history, the `target_completed` events in `runs.jsonl`:
-
-- Each `timeline` row is one target result with `stable_identity`, `timestamp_ms`, `run_id`, `target`, `status`, `conclusion`, `exit_code`, `started_at_ms`, `ended_at_ms`, `duration_ms`, `finding_count`, and `output_tail`. `target` is the `component:action` string. `output_tail` is bounded text for a target that did not succeed and `null` otherwise.
-- `failures` lists the newest results whose conclusion is `failure`, `timed_out`, or `blocked`, each with `run_id`, `target`, `conclusion`, `exit_code`, `ended_at_ms`, and bounded `output_tail` text.
-- `target_stats` aggregates results per target: `target`, `runs`, `failures`, `last_conclusion`, `last_ended_at_ms`, and `avg_duration_ms`.
-
-`output_tail` keeps the final characters of the target's stderr, or of its stdout when stderr is empty. Recorder schema version 4 replaced each scheduled loop occurrence's `worker_receipt_id` with the boolean `worker_invoked`. Recorder schema version 3 moved the recorder from receipts to run history: `target_stats` replaced `tool_stats`, target-result rows replaced receipt rows and their `kind` field, `output_tail` replaced each failure's `stderr_preview`, and the `state.runs` error scope replaced `state.receipts`. Recorder schema version 2 removed `snapshot_kind`, `current_session_id`, `counts`, `open_plans`, `history`, the separate plan document, and the session, plan, and decision timeline rows, which were recorded only by the removed structured-work commands. The Status document instead uses command `"status"`, schema version 4, and `outcome` string `"complete"` or `"partial"`.
-
-Nested bounded rows serialize as `{"items": [...], "applied": N, "omitted": N|null}`. Bounded text serializes as `{"text": "...", "applied_chars": N, "omitted_chars": N|null}` and counts Unicode scalar values. Recorder root arrays remain ordinary arrays; the root `limits` object maps each root collection name to `{"applied": N, "omitted": N|null}`.
-
-| Limit identifier | Ceiling |
-| --- | ---: |
-| `failures` | 10 |
-| `failure_output_chars` | 400 |
-| `target_stats` | 256 |
-| `loop_workflows` | 1000 |
-| `loop_leases` | 1000 |
-| `loop_attempts` | 1000 |
-| `loop_scheduled_occurrences` | 1000 |
-| `loop_waiting_attempts` | 1000 |
-| `loop_exhausted_attempts` | 1000 |
-| `timeline` | 1000 |
-
-`--timeline-limit 1..1000` controls recorder activity rows and defaults to 120, so the applied `timeline` limit can be below its ceiling. `--refresh-seconds` is invalid with UI JSON. Argument conflicts use the standard usage envelope and exit status 2. The removed `--plan` option is rejected as an unknown argument.
-
-Each partial collection error is `{"scope": string, "code": string, "subject_id": string|null, "message": string}`. Scopes are `repository`, `state.runs`, and `loops`. Codes are `git_observation_failed`, `git_upstream_comparison_failed`, `git_upstream_output_invalid`, `stream_open_failed`, `stream_read_failed`, `record_too_large`, `record_decode_failed`, and `loop_observation_failed`.
-
-A nonempty `errors` array is partial observation, not command failure: recorder documents retain `ok: true`, preserve usable data, and exit 0 after one complete JSON document is written. Status JSON likewise preserves usable data, exits 0 after successful collection, and changes `outcome` to `"partial"`. Failures before a snapshot can be constructed use the ordinary command-error envelope and a nonzero exit.
-
-Dashboard readers cap each logical record in `runs.jsonl` at 1048576 bytes. An oversized record is skipped without allocating proportionally and yields a `record_too_large` partial error. This safety tightening does not change the append-only state format, but a schema-valid oversized legacy record that an older runtime attempted to allocate now makes UI recorder observation partial. Use `scripts/jig state diagnose` to identify the affected stream, stop Jig writers, and use the applicable archive, restore, or manual state-repair workflow before retrying.
-
-The 0.3.0 cutover ends support for the browser server, its bookmarked URLs, and its HTTP JSON endpoints. `jig ui --json` emits the recorder document directly instead of a URL envelope. A hidden `--port` parser exists only to return a migration diagnostic with exit status 2 and may be removed in a later release. This workflow cutover does not change generated launcher command scope and remains compatible with contract version 7.
+The runtime no longer exposes `jig ui`, its JSON recorder snapshot, bare `jig status`, or `jig status --tui`. Use `jig state summary` for recent target results, `jig status run RUN_ID --json` for one run, `jig loop status` for workflow state, and `git status` for the working tree. This removal applies across supported contract epochs.
 
 ## Repository Catalog And Check Plans
 
@@ -806,11 +760,7 @@ status 2, and generated launchers no longer list it. Validate changes with
 `jig check COMPONENT:ACTION`; `jig state summary` summarizes run history. The `partial_completion` error data that
 `work finish` and `work retire` reported no longer occurs in CLI JSON errors.
 
-Work-gate evaluation is removed everywhere. `jig status --json` schema 4 and the
-`jig ui` recorder carry no work or gate fields (see
-[Dashboard And Status Output](#dashboard-and-status-output)).
-The hidden `jig status --freshness-timeout-ms` option, which only bounded gate
-evaluation, was removed and is rejected.
+Work-gate evaluation and its status timeout option were removed.
 
 Receipt reuse is removed with it; every check run executes its targets. Jig no
 longer records or reads receipts or target freshness at all (see

@@ -1,8 +1,8 @@
 use jig_state::cancellation::ensure_status_collection_active;
 
+use super::status_views::{attempt_status, lease_status, workflow_status};
 use super::*;
 use crate::LoopStatusRequest;
-use crate::dashboard::{attempt_status, lease_status, workflow_status};
 use crate::occurrence::{OccurrenceStore, ScheduleOccurrence};
 
 #[cfg(test)]
@@ -16,14 +16,6 @@ pub fn status_with_cancellation(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Value> {
     status_at_with_cancellation(ctx, request, cancelled, now_ms())
-}
-
-pub fn typed_status_with_cancellation(
-    ctx: &RepoContext,
-    request: LoopStatusRequest,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<jig_dashboard::StatusLoopObservation> {
-    typed_status_at_with_cancellation(ctx, request, cancelled, now_ms())
 }
 
 pub fn status_at_with_cancellation(
@@ -46,7 +38,7 @@ fn typed_status_at_with_cancellation(
     request: LoopStatusRequest,
     cancelled: &dyn Fn() -> bool,
     checked_at_ms: u64,
-) -> Result<jig_dashboard::StatusLoopObservation> {
+) -> Result<crate::status::StatusLoopObservation> {
     ensure_status_active(cancelled)?;
     let resolved_workflows = if let Some(workflow) = request.workflow.as_deref() {
         vec![resolve_workflow(
@@ -100,7 +92,7 @@ fn typed_status_at_with_cancellation(
                     latest.as_ref().map(|record| record.scheduled_at_ms),
                 ) {
                     Ok(window) => {
-                        view.schedule_state = Some(jig_dashboard::LoopScheduleState {
+                        view.schedule_state = Some(crate::status::LoopScheduleState {
                             due_at_ms: window.due_at_ms,
                             next_at_ms: window.next_at_ms,
                             last_scheduled_at_ms: latest
@@ -114,7 +106,7 @@ fn typed_status_at_with_cancellation(
                     Err(error) => {
                         let error = format!("Failed to evaluate workflow schedule: {error:#}");
                         view.schedule_state_error = Some(error.clone());
-                        schedule_state_errors.push(jig_dashboard::LoopStateError {
+                        schedule_state_errors.push(crate::status::LoopStateError {
                             kind: "workflow_schedule".to_string(),
                             workflow_id: Some(workflow.id.clone()),
                             error,
@@ -131,7 +123,7 @@ fn typed_status_at_with_cancellation(
         .cloned()
         .collect::<Vec<_>>();
 
-    Ok(jig_dashboard::StatusLoopObservation {
+    Ok(crate::status::StatusLoopObservation {
         ok: schedule_state_errors.is_empty(),
         command: "loop status".to_string(),
         workflows,
@@ -148,7 +140,7 @@ fn typed_status_at_with_cancellation(
             .collect(),
         state_error_count: u64::try_from(schedule_state_errors.len()).unwrap_or(u64::MAX),
         state_errors: schedule_state_errors,
-        needs_attention: jig_dashboard::StatusLoopAttention {
+        needs_attention: crate::status::StatusLoopAttention {
             exhausted_attempts: attempt_sections
                 .needs_attention
                 .iter()

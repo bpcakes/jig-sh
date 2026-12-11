@@ -16,7 +16,7 @@ commands, ownership boundaries, and definition of done into a typed catalog that
 humans, CI, and agents all run through the same entrypoint, `scripts/jig`, with
 every run recorded. Around that contract it ships the local runtime a
 repository needs day to day: a dev proxy with stable hostnames, an encrypted
-vault for secrets, scheduled agent loops, and a terminal dashboard.
+vault for secrets, and scheduled agent loops.
 
 ## See it in 30 seconds
 
@@ -90,8 +90,7 @@ something you take on trust.
 - **Updates never clobber your code.** `jig update` advances the managed harness
   files and refuses to overwrite files you customised unless you pass `--force`.
   Scaffolded application code is project-owned from the first render.
-- **Local runtime, no service.** The dev proxy, the vault, agent loops, and the
-  dashboard all run on your machine against local state. Nothing phones home.
+- **Local runtime, no service.** The dev proxy, vault, and agent loops all run on your machine against local state. Nothing phones home.
 
 A Makefile and a hand-written `AGENTS.md` get you part of the way. What they do
 not give you is machine-readable targets with declared inputs and effects,
@@ -338,22 +337,15 @@ evidence from every occurrence. See
 [coding agents](docs/configuration.md#coding-agents) and
 [Scheduled Codex Tasks](docs/codex-task-operations.md).
 
-### See what happened: `ui`, `status`, `state`
+### Inspect check results
 
 ```sh
-scripts/jig ui              # terminal dashboard: Status, Timeline, and Health tabs
-scripts/jig status --tui    # same dashboard, starting on Status
-scripts/jig status --json   # one local status snapshot for scripts
-scripts/jig state summary   # runs and target results recorded locally
-scripts/jig state diagnose  # run-history growth and archive candidates
+scripts/jig state summary             # recent target results and their run IDs
+scripts/jig status run RUN_ID --json  # one run, including failed targets' output tails
+scripts/jig state diagnose            # run-history growth and archive candidates
 ```
 
-The dashboard is read-only over local repository and recorder state: recent
-failed targets, per-target check health, loop workflows, and a filterable
-timeline of finished targets. Collection failures show up as partial status
-instead of hiding the state that is still usable. See
-[Terminal Dashboard](docs/developer-ux.md#terminal-dashboard) and
-[Runtime State](docs/public-contract.md#runtime-state).
+See [Runtime State](docs/public-contract.md#runtime-state).
 
 ## What lands in your repository
 

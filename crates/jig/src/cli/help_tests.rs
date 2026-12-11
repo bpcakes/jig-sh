@@ -77,7 +77,6 @@ fn top_level_help_orders_commands_by_user_intent() {
         "  dev ",
         "  check ",
         "  status ",
-        "  ui ",
         "  loop ",
         "  migration ",
         "  sqlx ",
@@ -171,25 +170,11 @@ fn info_help_includes_examples_and_alias() {
 }
 
 #[test]
-fn status_help_includes_text_json_and_tui_modes() {
-    let status_help = rendered_help(&["status"]);
-    assert_help_contains(&status_help, "jig status --json");
-    assert_help_contains(&status_help, "jig status --tui");
-    assert_help_contains(&status_help, "--refresh-seconds");
-    assert_help_contains(&status_help, "interactive dashboard");
-}
-
-#[test]
-fn ui_help_describes_terminal_and_one_shot_modes_without_port() {
-    let ui_help = rendered_help(&["ui"]);
-    assert_help_contains(&ui_help, "terminal stdin and stdout");
-    assert_help_contains(&ui_help, "--refresh-seconds");
-    assert_help_omits(&ui_help, "--status-refresh-seconds");
-    assert_help_contains(&ui_help, "--timeline-limit");
-    assert_help_omits(&ui_help, "--plan");
-    assert_help_contains(&ui_help, "jig ui --json");
-    assert_help_omits(&ui_help, "--port");
-    assert_help_omits(&ui_help, "loopback");
+fn status_help_lists_run_lookup() {
+    assert_help_contains(
+        &rendered_help(&["status"]),
+        "Show one durable repository run",
+    );
 }
 
 #[test]

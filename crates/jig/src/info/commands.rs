@@ -198,7 +198,6 @@ fn command_with_context(
         | RootCommandId::Run
         | RootCommandId::FileBudget
         | RootCommandId::Status
-        | RootCommandId::Ui
         | RootCommandId::Loop
         | RootCommandId::Codex
         | RootCommandId::Claude
@@ -266,7 +265,6 @@ pub(super) fn info_without_context(context_error: &str, fallback: ContextFallbac
             | RootCommandId::Run
             | RootCommandId::FileBudget
             | RootCommandId::Status
-            | RootCommandId::Ui
             | RootCommandId::Loop
             | RootCommandId::Migration
             | RootCommandId::Sqlx

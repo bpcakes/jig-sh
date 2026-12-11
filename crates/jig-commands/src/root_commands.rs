@@ -149,7 +149,6 @@ root_commands! {
     RUN = Run: "run", Develop, 112, Repository;
     FILE_BUDGET = FileBudget: "file-budget", Develop, 115, Repository;
     STATUS = Status: "status", Develop, 120, Repository;
-    UI = Ui: "ui", Develop, 130, Repository;
 
     LOOP = Loop: "loop", StructuredWork, 210, Repository;
 

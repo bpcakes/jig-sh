@@ -312,8 +312,7 @@ fn runtime_command_from_cli(command: CommandKind) -> RuntimeCommand {
         | CommandKind::Status(_)
         | CommandKind::Claude(_)
         | CommandKind::Codex(_)
-        | CommandKind::Vault(_)
-        | CommandKind::Ui(_) => {
+        | CommandKind::Vault(_) => {
             panic!("runtime test helper only accepts runtime commands")
         }
     }

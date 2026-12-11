@@ -8,7 +8,6 @@ use serde_json::Value;
 
 mod authority;
 mod codex_task;
-mod dashboard;
 mod engine;
 mod evidence;
 mod github;
@@ -21,6 +20,7 @@ mod renewal;
 mod schedule;
 mod show;
 mod state;
+mod status;
 mod worker_runner;
 mod workflow;
 mod workflow_state;
@@ -77,14 +77,6 @@ pub fn status_with_cancellation(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Value> {
     engine::status_with_cancellation(ctx, request, cancelled)
-}
-
-pub fn typed_status_with_cancellation(
-    ctx: &RepoContext,
-    request: LoopStatusRequest,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<jig_dashboard::StatusLoopObservation> {
-    engine::typed_status_with_cancellation(ctx, request, cancelled)
 }
 
 #[cfg(test)]
