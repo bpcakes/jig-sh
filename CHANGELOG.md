@@ -9,6 +9,9 @@
   find recent run IDs, `jig status run RUN_ID --json` to inspect a failed
   check, and `jig loop status` to inspect workflows.
 
+- Removed `jig info inputs`, its `freshness` alias, and its patch generator.
+  Use `jig info targets --projection agent-v1 --json` to inspect existing declarations.
+
 ## v0.9.4 - 2026-12-03
 
 ### Fixed

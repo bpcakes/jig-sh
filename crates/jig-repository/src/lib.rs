@@ -3,7 +3,6 @@
 //! identity that freshness and comparison scopes are built on.
 
 pub mod arguments;
-pub mod freshness;
 pub mod runners;
 pub mod rust_focus;
 use std::collections::{BTreeMap, BTreeSet};
