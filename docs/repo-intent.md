@@ -10,7 +10,7 @@ The core idea is to turn a repository into an operating environment for coding a
 
 - repo-wide and crate-level agent guidance
 - a typed `scripts/jig` CLI for repo-local commands
-- append-only run history under `.agent/` and per-occurrence loop evidence under Git metadata
+- append-only run history under `.agent/`
 - native agent tooling checks for client-side Jig skills
 - policy scripts and CI workflows that keep the generated contract honest
 
@@ -36,7 +36,7 @@ The runtime is implemented in `crates/jig`. Its main responsibilities are:
 
 - bootstrap flows: `jig init`, `jig adopt`, and `jig update`
 - command-backed tool execution
-- append-only run history and loop occurrence evidence
+- append-only run history
 - agent tooling doctor/bootstrap commands for Codex-side Jig skills
 - repository source identity for run input digests
 
@@ -111,11 +111,6 @@ Repositories from earlier runtimes may also keep `receipts.jsonl`,
 `sessions.jsonl`, `plans.jsonl`, and `decisions.jsonl`. Jig no longer writes or
 reads them; `state diagnose` still reports their size and integrity.
 
-Loop occurrences record one evidence document each under
-`<git-dir>/jig/loop/evidence/`, beside the protected schedule ledger and outside
-the checkout; `jig loop show` reports it. That evidence follows the occurrence
-history's retention rather than being append-only.
-
 Normal writes append to these streams. Explicit maintenance uses streaming,
 validated whole-file rewrites: state archiving writes completed run-event groups
 to a compressed cold stream under ignored `.agent/.cache/state-archives/`, after
@@ -168,7 +163,6 @@ For runtime changes, read `crates/jig/AGENTS.md` and use its entrypoint map:
 - CLI shape: `crates/jig/src/cli.rs`
 - command and legacy make dispatch: `crates/jig/src/runtime.rs`
 - run history and state maintenance: `crates/jig-state/`
-- loops, occurrence evidence, and `loop show`: `crates/jig-loops/`
 - bootstrap and template rendering: `crates/jig-bootstrap/`
 - generated outputs: `templates/project/`
 

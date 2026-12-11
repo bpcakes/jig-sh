@@ -298,7 +298,6 @@ fn runtime_command_from_cli(command: CommandKind) -> RuntimeCommand {
         CommandKind::Dev(opts) => RuntimeCommand::Dev(opts.into()),
         CommandKind::Proxy(command) => RuntimeCommand::Proxy(command.into()),
         CommandKind::Agent(command) => RuntimeCommand::Agent(command.into()),
-        CommandKind::Loop(command) => RuntimeCommand::Loop(command.into()),
         CommandKind::State(command) => RuntimeCommand::State(command.into()),
         CommandKind::Init(_)
         | CommandKind::RuntimeCompatible(_)
@@ -621,7 +620,6 @@ mod argv_runners;
 mod common;
 mod foreground_run;
 mod legacy_loc;
-mod loops;
 mod policy_checks;
 mod repository_execution;
 mod validation_contexts;

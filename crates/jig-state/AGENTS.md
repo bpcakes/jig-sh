@@ -11,7 +11,7 @@
 - `src/jsonl.rs` and `src/jsonl/`: locked and streaming JSONL reads and appends.
 - `src/execution_leases.rs`, `src/resource_leases.rs`: repository execution and resource claims.
 - `src/summary.rs`, `src/diagnostics.rs`, `src/maintenance.rs`: `jig state summary`, `diagnose`, and `restore`.
-- `src/cancellation.rs`: cancellation for state and loop collection.
+- `src/cancellation.rs`: cancellation for state collection.
 
 ## Edit here for X
 

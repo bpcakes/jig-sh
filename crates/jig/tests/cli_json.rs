@@ -257,7 +257,6 @@ fn info_commands_exposes_versioned_json_and_grouped_human_output() {
             "run",
             "file-budget",
             "status",
-            "loop",
             "migration",
             "sqlx",
             "vault",
@@ -665,9 +664,6 @@ fn info_commands_distinguishes_a_broken_repo_from_no_repo() {
 mod info_commands_edge_cases;
 mod support;
 use info_commands_edge_cases::*;
-
-#[path = "cli_json/loop_commands.rs"]
-mod loop_commands;
 
 #[path = "cli_json/adoption_components.rs"]
 mod adoption_components;

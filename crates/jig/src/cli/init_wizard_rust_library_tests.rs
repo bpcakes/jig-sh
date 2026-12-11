@@ -382,7 +382,6 @@ fn rust_library_rejects_every_incompatible_answer_file_family() {
             "commands",
         ),
         ("[work]\nrequired_gates = []\n", "work"),
-        ("[loop]\nworkflows = []\n", "loop"),
         (
             "unexpected_shape_authority = true\n",
             "unexpected_shape_authority",

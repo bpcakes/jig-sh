@@ -222,16 +222,6 @@ fn add_project_runtime_tables(repo: &Path) {
         .unwrap()
         .insert("tracker".into(), toml::Value::String("beads".into()));
 
-    let mut workflow = toml::Table::new();
-    workflow.insert("id".into(), toml::Value::String("project-status".into()));
-    workflow.insert("kind".into(), toml::Value::String("noop_status".into()));
-    let mut loop_config = toml::Table::new();
-    loop_config.insert(
-        "workflows".into(),
-        toml::Value::Array(vec![toml::Value::Table(workflow)]),
-    );
-    root.insert("loop".into(), toml::Value::Table(loop_config));
-
     fs::write(path, toml::to_string_pretty(&config).unwrap()).unwrap();
 }
 
@@ -241,14 +231,6 @@ fn assert_project_runtime_tables(config: &toml::Value) {
         Some("just release")
     );
     assert_tracker_ownership(config);
-    assert_eq!(
-        config["loop"]["workflows"][0]["id"].as_str(),
-        Some("project-status")
-    );
-    assert_eq!(
-        config["loop"]["workflows"][0]["kind"].as_str(),
-        Some("noop_status")
-    );
 }
 
 fn assert_tracker_ownership(config: &toml::Value) {

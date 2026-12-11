@@ -32,7 +32,6 @@ PUBLISH_PACKAGE_NAMES=(
   "jig-vault-tui"
   "jig-agents-tui"
   "jig-agents"
-  "jig-loops"
   "$PACKAGE_NAME"
 )
 BIN_NAME="jig"
@@ -128,7 +127,6 @@ crate_dir_for_package() {
     jig-vault-tui) printf '%s\n' "crates/jig-vault-tui" ;;
     jig-agents-tui) printf '%s\n' "crates/jig-agents-tui" ;;
     jig-agents) printf '%s\n' "crates/jig-agents" ;;
-    jig-loops) printf '%s\n' "crates/jig-loops" ;;
     jig-sh) printf '%s\n' "crates/jig" ;;
     *)
       echo "Unknown publish package: $1" >&2

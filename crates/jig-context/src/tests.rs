@@ -85,7 +85,6 @@ mod apps;
 mod backend;
 mod commands;
 mod contract;
-mod loop_config;
 mod runtime;
 mod strict_config;
 mod tracker_authority;

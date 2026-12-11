@@ -105,7 +105,7 @@ pub(super) fn assert_minimal_guidance(output: &serde_json::Value) {
             .as_array()
             .unwrap()
             .iter()
-            .any(|step| step.as_str().unwrap().contains("jig loop"))
+            .any(|step| step.as_str().unwrap().contains("jig adopt . --write"))
     );
 }
 

@@ -73,8 +73,6 @@ fn run_command(cli: Cli) -> Result<()> {
             super::claude::run::run_claude_command(command, json_output)
         }
         CommandKind::Codex(command) => run_codex_command(command, json_output),
-        // Argument parsing rejects the retired namespace before dispatch.
-        CommandKind::Loop(command) => dispatch_runtime(command.into_dispatch(), json_output),
         CommandKind::State(command) => dispatch_runtime(command.into_dispatch(), json_output),
     }
 }

@@ -396,39 +396,3 @@ pub(super) fn write_codex_stub(path: &Path, body: &str) {
         fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
     }
 }
-
-/// What `jig loop show` reports for the newest occurrence of a workflow, found
-/// through `jig loop status` for ticks whose output was an error.
-pub(crate) fn latest_loop_show(ctx: &RepoContext, workflow_id: &str) -> serde_json::Value {
-    let status = crate::runtime::dispatch(
-        ctx,
-        crate::command::RuntimeCommand::Loop(crate::command::LoopCommand::Status(
-            crate::command::LoopStatusRequest {
-                workflow: Some(workflow_id.into()),
-            },
-        )),
-    )
-    .unwrap();
-    let occurrence_id = status["scheduled_occurrences"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .max_by_key(|occurrence| occurrence["started_at_ms"].as_u64())
-        .and_then(|occurrence| occurrence["occurrence_id"].as_str())
-        .expect("the workflow recorded an occurrence")
-        .to_owned();
-    loop_show(ctx, &occurrence_id)
-}
-
-/// What `jig loop show` reports for one loop occurrence.
-pub(crate) fn loop_show(ctx: &RepoContext, occurrence_id: &str) -> serde_json::Value {
-    crate::runtime::dispatch(
-        ctx,
-        crate::command::RuntimeCommand::Loop(crate::command::LoopCommand::Show(
-            crate::command::LoopShowRequest {
-                occurrence: occurrence_id.into(),
-            },
-        )),
-    )
-    .unwrap()
-}
