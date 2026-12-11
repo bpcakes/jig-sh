@@ -36,7 +36,6 @@ sha2.workspace = true
 tempfile.workspace = true
 time.workspace = true
 toml.workspace = true
-toml_edit = "0.23.10"
 
 [dev-dependencies]
 jig-context = { workspace = true, features = ["test-support"] }

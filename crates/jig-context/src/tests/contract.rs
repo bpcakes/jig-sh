@@ -39,11 +39,7 @@ fn contract_nine_execution_authority_has_no_work_section() {
     .unwrap();
     let digest = |manifest: &serde_json::Value, source: &str| {
         fs::write(&config_path, source).unwrap();
-        contract_source_digest(
-            &load_config_snapshot(&config_path).unwrap().config,
-            manifest,
-        )
-        .unwrap()
+        contract_source_digest(&load_config(&config_path).unwrap(), manifest).unwrap()
     };
 
     manifest["contract_version"] = json!(8);
@@ -58,11 +54,11 @@ fn contract_digest_uses_canonical_execution_authority() {
     TestRepoBuilder::new(temp.path()).write();
     let config_path = temp.path().join(".jig.toml");
     let original_source = fs::read_to_string(&config_path).unwrap();
-    let snapshot = load_config_snapshot(&config_path).unwrap();
+    let config = load_config(&config_path).unwrap();
     let manifest_text = fs::read_to_string(temp.path().join(".agent/jig-contract.json")).unwrap();
     let manifest: serde_json::Value = serde_json::from_str(&manifest_text).unwrap();
 
-    let expected = contract_source_digest(&snapshot.config, &manifest).unwrap();
+    let expected = contract_source_digest(&config, &manifest).unwrap();
     fs::write(
         &config_path,
         format!(
@@ -71,9 +67,9 @@ fn contract_digest_uses_canonical_execution_authority() {
         ),
     )
     .unwrap();
-    let comment_only = load_config_snapshot(&config_path).unwrap();
+    let comment_only = load_config(&config_path).unwrap();
     assert_eq!(
-        contract_source_digest(&comment_only.config, &manifest).unwrap(),
+        contract_source_digest(&comment_only, &manifest).unwrap(),
         expected
     );
 
@@ -82,9 +78,9 @@ fn contract_digest_uses_canonical_execution_authority() {
         original_source.trim_end()
     );
     fs::write(&config_path, changed_source).unwrap();
-    let changed = load_config_snapshot(&config_path).unwrap();
+    let changed = load_config(&config_path).unwrap();
     assert_ne!(
-        contract_source_digest(&changed.config, &manifest).unwrap(),
+        contract_source_digest(&changed, &manifest).unwrap(),
         expected
     );
 
@@ -99,9 +95,9 @@ fn contract_digest_uses_canonical_execution_authority() {
             format!("{}\n{authority_change}", original_source.trim_end()),
         )
         .unwrap();
-        let changed = load_config_snapshot(&config_path).unwrap();
+        let changed = load_config(&config_path).unwrap();
         assert_ne!(
-            contract_source_digest(&changed.config, &manifest).unwrap(),
+            contract_source_digest(&changed, &manifest).unwrap(),
             expected,
             "native contract-check input must participate in execution authority: {authority_change}"
         );

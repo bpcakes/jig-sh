@@ -15,8 +15,8 @@ Jig replaces that with one repo-local contract. It turns your repository's
 commands, ownership boundaries, and definition of done into a typed catalog that
 humans, CI, and agents all run through the same entrypoint, `scripts/jig`, with
 every run recorded. Around that contract it ships the local runtime a
-repository needs day to day: a dev proxy with stable hostnames, an encrypted
-vault for secrets, scheduled agent loops, and a terminal dashboard.
+repository needs day to day: a dev proxy with stable hostnames and an encrypted
+vault for secrets.
 
 ## See it in 30 seconds
 
@@ -82,16 +82,14 @@ something you take on trust.
   runs on a laptop, in the generated GitHub Actions workflows, and inside an
   agent session. Nobody maintains three copies of the test command.
 - **Checks leave evidence.** Each run records its target, exit code, and output
-  tail in repo-local history. Failed runs can be reviewed after the fact, and
-  scheduled agent loops record what each occurrence observed and did.
+  tail in repo-local history. Inspect a failed target with `jig status run RUN_ID --json`.
 - **Affected selection from checked-in policy.** Actions declare their inputs,
   so `--affected` picks targets from what actually changed instead of running
   everything or trusting an agent to choose.
 - **Updates never clobber your code.** `jig update` advances the managed harness
   files and refuses to overwrite files you customised unless you pass `--force`.
   Scaffolded application code is project-owned from the first render.
-- **Local runtime, no service.** The dev proxy, the vault, agent loops, and the
-  dashboard all run on your machine against local state. Nothing phones home.
+- **Local runtime, no service.** The dev proxy and vault run on your machine against local state. Nothing phones home.
 
 A Makefile and a hand-written `AGENTS.md` get you part of the way. What they do
 not give you is machine-readable targets with declared inputs and effects,
@@ -200,8 +198,7 @@ The preview lists each component candidate with its evidence, confidence, and
 selection, and repeat them with `--write`. Existing root files such as
 `AGENTS.md` and `Makefile` are preserved; Jig changes only its marked or
 explicitly managed sections. `jig adopt . --minimal` renders only `.jig.toml`
-and the `.agent/` scaffolding for repositories that want loops without the full
-harness. See [Adoption](docs/adoption.md) for workspace and command-inference
+and the `.agent/` scaffolding for repositories using the installed CLI directly. See [Adoption](docs/adoption.md) for workspace and command-inference
 limits.
 
 ### Keep the harness current: `jig update`
@@ -313,7 +310,7 @@ a task through the broker but never sees or chooses the passphrase. See
 [Vault runtime](docs/configuration.md#vault-runtime) and
 [SECURITY.md](SECURITY.md).
 
-### Operate coding agents: `claude`, `codex`, `agent`, `loop`
+### Operate coding agents: `claude`, `codex`, `agent`
 
 Jig treats agents as first-class operators of the repository, and ships the
 tooling for the people running them:
@@ -325,35 +322,21 @@ scripts/jig claude resume <session>  # resume a Claude session from its owning h
 scripts/jig codex homes              # list Codex homes and their accounts
 scripts/jig codex resume <session>   # resume a Codex session from its owning home
 scripts/jig agent doctor             # check that Jig's Codex skills are registered
-scripts/jig loop status              # configured workflows, leases, and attempts
-scripts/jig loop dispatch            # run due occurrences; call from cron or launchd
-scripts/jig loop show <id>           # what one occurrence observed and did
 ```
 
 The generated `AGENTS.md` tells agents to discover targets with
 `scripts/jig info targets`, validate changes with focused checks, and treat
-`.agent/state/` as append-only memory. `jig loop` runs bounded, compiled-in
-workflows such as a `codex_task` prompt on a cron schedule and records the
-evidence from every occurrence. See
-[coding agents](docs/configuration.md#coding-agents) and
-[Scheduled Codex Tasks](docs/codex-task-operations.md).
+`.agent/state/` as append-only memory. See [coding agents](docs/configuration.md#coding-agents).
 
-### See what happened: `ui`, `status`, `state`
+### Inspect check results
 
 ```sh
-scripts/jig ui              # terminal dashboard: Status, Timeline, and Health tabs
-scripts/jig status --tui    # same dashboard, starting on Status
-scripts/jig status --json   # one local status snapshot for scripts
-scripts/jig state summary   # runs and target results recorded locally
-scripts/jig state diagnose  # run-history growth and archive candidates
+scripts/jig state summary             # recent target results and their run IDs
+scripts/jig status run RUN_ID --json  # one run, including failed targets' output tails
+scripts/jig state diagnose            # run-history growth and archive candidates
 ```
 
-The dashboard is read-only over local repository and recorder state: recent
-failed targets, per-target check health, loop workflows, and a filterable
-timeline of finished targets. Collection failures show up as partial status
-instead of hiding the state that is still usable. See
-[Terminal Dashboard](docs/developer-ux.md#terminal-dashboard) and
-[Runtime State](docs/public-contract.md#runtime-state).
+See [Runtime State](docs/public-contract.md#runtime-state).
 
 ## What lands in your repository
 
@@ -393,7 +376,6 @@ for release notes.
 - [Public Contract](docs/public-contract.md): contract epochs, CLI, runs, and state
 - [Rust applications on Batter](docs/rust-applications.md): runtime ownership and operational limits
 - [Action input declarations](docs/action-input-declarations.md): input and source-state declarations
-- [Scheduled Codex Tasks](docs/codex-task-operations.md): unattended `codex_task` workflows
 - [Platform Support](docs/platform-support.md): supported hosts and feature limits
 - [`examples/`](examples/): visible `.jig.toml` answer files
 

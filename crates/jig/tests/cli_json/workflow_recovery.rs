@@ -202,7 +202,6 @@ fn info_summary_recovery_respects_semantic_projection_restrictions() {
         vec!["profiles"],
         vec!["profile", "verify"],
         vec!["go-version"],
-        vec!["freshness"],
     ] {
         let mut args = vec!["info"];
         args.extend(subject);

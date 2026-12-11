@@ -28,7 +28,6 @@ METADATA = {
 
 
 HOST = f"({affected.HOST_SURFACE_TESTS})"
-GUIDES = f"({affected.GUIDE_TESTS})"
 
 
 class AffectedSelectionTests(unittest.TestCase):
@@ -87,19 +86,7 @@ class AffectedSelectionTests(unittest.TestCase):
 
     def test_known_runtime_readers_select_their_tests(self):
         """Tests read these files at run time, which the include guard cannot see."""
-        for path in [
-            "README.md",
-            "CHANGELOG.md",
-            "agent-map.md",
-            "scripts/release.sh",
-            "docs/developer-ux.md",
-            "docs/repo-intent.md",
-            "docs/public-contract.md",
-            "docs/status-provider.md",
-        ]:
-            with self.subTest(path=path):
-                self.assertEqual(self.select(path), f"{HOST} | {GUIDES}")
-        self.assertEqual(self.select("scripts/install-jig.sh"), f"rdeps(=jig-sh) | rdeps(=jig-ui) | {HOST}")
+        self.assertEqual(self.select("scripts/install-jig.sh"), f"rdeps(=jig-sh) | {HOST}")
         for path in ["scripts/check-supported-host-surface.sh", "docs/plans/example.md"]:
             with self.subTest(path=path):
                 self.assertIn(HOST, self.select(path))
@@ -107,6 +94,11 @@ class AffectedSelectionTests(unittest.TestCase):
     def test_paths_no_test_reads_select_only_the_host_surface_scan(self):
         for path in [
             "AGENTS.md",
+            "README.md",
+            "CHANGELOG.md",
+            "agent-map.md",
+            "scripts/release.sh",
+            "docs/developer-ux.md",
             "CONTRIBUTING.md",
             ".agent/state/receipts.jsonl",
             ".agent/plans/example.md",
@@ -123,12 +115,12 @@ class AffectedSelectionTests(unittest.TestCase):
     def test_package_changes_combine_with_outside_readers(self):
         self.assertEqual(
             self.select("crates/core/src/lib.rs", "README.md"),
-            f"rdeps(=example-core) | {HOST} | {GUIDES}",
+            f"rdeps(=example-core) | {HOST}",
         )
 
     def test_untracked_files_do_not_select_the_tracked_file_scan(self):
         self.assertEqual(self.select(".agent/notes/example.md", untracked={".agent/notes/example.md"}), "none()")
-        self.assertEqual(self.select("docs/example.md", untracked={"docs/example.md"}), GUIDES)
+        self.assertEqual(self.select("docs/example.md", untracked={"docs/example.md"}), "none()")
         self.assertEqual(
             self.select("crates/core/src/new.rs", untracked={"crates/core/src/new.rs"}), "rdeps(=example-core)"
         )
@@ -144,7 +136,7 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(affected.scope_filterset(affected.Selection()), "none()")
         self.assertEqual(
             affected.scope_filterset(affected.Selection({"jig-sh"}, {affected.HOST_SURFACE_TESTS})),
-            f"rdeps(=jig-sh) | rdeps(=jig-ui) | {HOST}",
+            f"rdeps(=jig-sh) | {HOST}",
         )
 
     def test_full_suite_command_has_no_filter(self):
@@ -156,10 +148,6 @@ class CommandTests(unittest.TestCase):
     def test_scoped_command_selects_reverse_dependencies_exactly(self):
         command = affected.nextest_command(affected.Selection({"example-core", "example-cli"}), [])
         self.assertEqual(command[-2:], ["-E", "rdeps(=example-cli) | rdeps(=example-core)"])
-
-    def test_scoped_command_adds_packages_that_read_changed_files(self):
-        command = affected.nextest_command(affected.Selection({"jig-sh"}), [])
-        self.assertEqual(command[-1], "rdeps(=jig-sh) | rdeps(=jig-ui)")
 
 
 def package(name, *dependencies, kind=None):
@@ -173,15 +161,13 @@ def package(name, *dependencies, kind=None):
 DEPENDENCY_METADATA = {
     "workspace_members": [
         f"{name} 0.1.0"
-        for name in ("example-contract", "example-core", "example-proxy", "example-cli", "jig-ui", "example-board")
+        for name in ("example-contract", "example-core", "example-proxy", "example-cli")
     ],
     "packages": [
         package("example-contract"),
         package("example-core", "example-contract", kind="dev"),
         package("example-proxy", "example-core", "outside"),
         package("example-cli", "example-proxy"),
-        package("jig-ui"),
-        package("example-board", "jig-ui"),
         {"id": "outside 1.0.0", "name": "outside", "dependencies": []},
     ],
 }
@@ -205,10 +191,6 @@ class PackageSelectionTests(unittest.TestCase):
     def test_changes_to_dependents_alone_do_not_select_it(self):
         self.assertFalse(self.selects(affected.Selection({"example-cli"})))
         self.assertFalse(self.selects(affected.Selection()))
-
-    def test_extra_consumers_extend_the_changed_packages(self):
-        self.assertTrue(self.selects(affected.Selection({"jig-sh"}), "example-board"))
-        self.assertFalse(self.selects(affected.Selection({"jig-sh"})))
 
     def test_filters_select_it_unless_limited_to_another_package(self):
         self.assertFalse(self.selects(affected.Selection(filters={affected.HOST_SURFACE_TESTS})))
@@ -328,14 +310,10 @@ class ChangedPathTests(unittest.TestCase):
         )
 
 
-# Files that name another package's directory without their own tests reading
-# it: synthetic fixture repositories, and the dashboard parity table whose
-# listed sources jig-ui's contract tests read (covered by EXTRA_CONSUMERS).
+# Synthetic fixture repositories name the CLI directory without reading it.
 NON_READING_REFERENCES = {
     ("crates/jig-bootstrap/src/tests/template_source.rs", "crates/jig"),
     ("crates/jig-bootstrap/src/tests/template_source/source_stamp.rs", "crates/jig"),
-    ("crates/jig-dashboard/src/parity.rs", "crates/jig"),
-    ("crates/jig-dashboard/src/parity.rs", "crates/jig-ui"),
 }
 
 
@@ -367,7 +345,7 @@ class WorkspaceEdgeTests(unittest.TestCase):
 
     def test_cross_package_file_reads_are_covered(self):
         """A package whose sources name another package's directory must be one
-        of its reverse dependencies or be listed in EXTRA_CONSUMERS."""
+        of its reverse dependencies."""
         directories = {directory: name for directory, name in self.roots.items()}
         uncovered = []
         for directory, reader in self.roots.items():
@@ -377,12 +355,12 @@ class WorkspaceEdgeTests(unittest.TestCase):
                     owner = directories.get(match)
                     if owner is None or owner == reader:
                         continue
-                    if reader in self.reverse_closure(owner) or reader in affected.EXTRA_CONSUMERS.get(owner, ()):
+                    if reader in self.reverse_closure(owner):
                         continue
                     if (path.relative_to(REPO).as_posix(), match) in NON_READING_REFERENCES:
                         continue
                     uncovered.append(f"{reader} reads {match} ({path.relative_to(REPO)})")
-        self.assertEqual(uncovered, [], "add these readers to EXTRA_CONSUMERS")
+        self.assertEqual(uncovered, [], "account for these cross-package reads in affected test selection")
 
     def test_files_included_from_outside_packages_select_their_readers(self):
         """A file that a package's sources include from outside every package

@@ -20,22 +20,6 @@ use crate::cancellation::ensure_status_collection_active;
 const JSONL_READ_CHUNK: usize = 16 * 1024;
 pub const DASHBOARD_JSONL_RECORD_BYTES: usize = 1024 * 1024;
 
-#[cfg(any(test, feature = "test-support"))]
-thread_local! {
-    static DASHBOARD_SCAN_COUNTS: std::cell::RefCell<std::collections::BTreeMap<PathBuf, usize>> =
-        const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
-}
-
-#[cfg(any(test, feature = "test-support"))]
-pub fn reset_dashboard_scan_counts() {
-    DASHBOARD_SCAN_COUNTS.with(|counts| counts.borrow_mut().clear());
-}
-
-#[cfg(any(test, feature = "test-support"))]
-pub fn dashboard_scan_count(path: &Path) -> usize {
-    DASHBOARD_SCAN_COUNTS.with(|counts| counts.borrow().get(path).copied().unwrap_or(0))
-}
-
 #[derive(Clone, Copy, Debug)]
 pub struct RawJsonlRecord<'a> {
     pub line_number: u64,
@@ -75,7 +59,7 @@ impl std::fmt::Display for JsonlRecordTooLarge {
         };
         write!(
             formatter,
-            "JSONL record at byte {} in {} exceeds the {}-byte dashboard read limit; {recovery}",
+            "JSONL record at byte {} in {} exceeds the {}-byte record read limit; {recovery}",
             self.start_offset,
             self.path.display(),
             self.limit
@@ -485,12 +469,6 @@ pub fn scan_dashboard_jsonl_raw(
     cancelled: &dyn Fn() -> bool,
     visitor: impl FnMut(RawJsonlRecord<'_>) -> Result<()>,
 ) -> Result<JsonlScanStats> {
-    #[cfg(any(test, feature = "test-support"))]
-    DASHBOARD_SCAN_COUNTS.with(|counts| {
-        let mut counts = counts.borrow_mut();
-        let count = counts.entry(path.to_path_buf()).or_default();
-        *count = count.saturating_add(1);
-    });
     scan_jsonl_raw_with_limit(path, cancelled, Some(DASHBOARD_JSONL_RECORD_BYTES), visitor)
 }
 

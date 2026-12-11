@@ -68,10 +68,6 @@ FULL_SUITE_PATHS = (
 # jig-sh's supported-host policy tests scan the name and contents of every
 # tracked file, so every change to a tracked file selects them.
 HOST_SURFACE_TESTS = "package(=jig-sh) & binary(=supported_host_surface)"
-# jig-sh's architecture tests read README.md, CHANGELOG.md, agent-map.md,
-# scripts/release.sh, and guides under docs/, and require docs/status-provider.md
-# to stay absent.
-GUIDE_TESTS = "package(=jig-sh) & binary(=ui_architecture)"
 
 # Other paths outside every package, matched in order: the packages whose
 # tests read them (selected with their dependents) and narrower Nextest
@@ -81,11 +77,11 @@ OUTSIDE_PACKAGE_READERS = (
     # jig-bootstrap's build script embeds every template, and jig-sh links
     # it; jig-context and jig-repository tests include single templates.
     ("templates/", ("jig-bootstrap", "jig-context", "jig-repository"), ()),
-    ("docs/", (), (GUIDE_TESTS,)),
-    ("README.md", (), (GUIDE_TESTS,)),
-    ("CHANGELOG.md", (), (GUIDE_TESTS,)),
-    ("agent-map.md", (), (GUIDE_TESTS,)),
-    ("scripts/release.sh", (), (GUIDE_TESTS,)),
+    ("docs/", (), ()),
+    ("README.md", (), ()),
+    ("CHANGELOG.md", (), ()),
+    ("agent-map.md", (), ()),
+    ("scripts/release.sh", (), ()),
     # jig-sh tests run the installer and check that it exists.
     ("scripts/install-jig.sh", ("jig-sh",), ()),
     # Other guides, harness state, tracker records, other workflows, and the
@@ -130,13 +126,6 @@ OUTSIDE_PACKAGE_READERS = (
     ("scripts/new-checkout.sh", (), ()),
     ("scripts/test-rust-partition.sh", (), ()),
 )
-
-# Packages whose tests read another package's files without depending on it,
-# so Cargo's dependency graph cannot see the edge. The jig-ui dashboard
-# contract tests check that jig-sh's terminal tests are registered.
-EXTRA_CONSUMERS = {
-    "jig-sh": ("jig-ui",),
-}
 
 NEXTEST_ARGS = ["-P", "local", "--status-level", "fail", "--final-status-level", "fail"]
 
@@ -243,18 +232,11 @@ def affected_selection(
     return selection
 
 
-def with_extra_consumers(packages: set[str]) -> set[str]:
-    selected = set(packages)
-    for package in packages:
-        selected.update(EXTRA_CONSUMERS.get(package, ()))
-    return selected
-
-
 def scope_filterset(selection: Selection | None) -> str:
     """The selection as a nextest filterset; None selects everything."""
     if selection is None:
         return "all()"
-    terms = [f"rdeps(={package})" for package in sorted(with_extra_consumers(selection.packages))]
+    terms = [f"rdeps(={package})" for package in sorted(selection.packages)]
     terms += [f"({test_filter})" for test_filter in sorted(selection.filters)]
     return " | ".join(terms) or "none()"
 
@@ -284,7 +266,7 @@ def selects_package(selection: Selection | None, package: str, metadata: dict) -
     dependencies = workspace_dependencies(metadata, package)
     if selection is None:
         return True
-    if with_extra_consumers(selection.packages) & dependencies:
+    if selection.packages & dependencies:
         return True
     for test_filter in selection.filters:
         scope = re.match(r"package\(=([^)]+)\) & ", test_filter)

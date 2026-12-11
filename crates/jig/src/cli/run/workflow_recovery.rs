@@ -7,9 +7,7 @@ use clap::{
     error::{ContextKind, ContextValue, ErrorKind},
 };
 
-use super::argument_parsing::{
-    ROOT_FLAG_OPTIONS, ROOT_VALUE_OPTIONS, post_parse_usage_error, root_subcommand_index,
-};
+use super::argument_parsing::{ROOT_FLAG_OPTIONS, ROOT_VALUE_OPTIONS, root_subcommand_index};
 use crate::cli::{Cli, CommandKind};
 
 pub(super) fn hint(args: &[OsString], error: &clap::Error) -> Option<String> {
@@ -110,15 +108,12 @@ fn invalid_option(error: &clap::Error, option: &str) -> bool {
 
 fn suggestion(args: Vec<String>, help: &str) -> String {
     let valid = match Cli::try_parse_from(&args) {
-        Ok(cli) => {
-            post_parse_usage_error(&cli).is_none()
-                && match &cli.command {
-                    // Info deliberately validates projection semantics after
-                    // parsing. Consult that owner before advertising a retry.
-                    CommandKind::Info(opts) => opts.validate_projection().is_ok(),
-                    _ => true,
-                }
-        }
+        Ok(cli) => match &cli.command {
+            // Info deliberately validates projection semantics after
+            // parsing. Consult that owner before advertising a retry.
+            CommandKind::Info(opts) => opts.validate_projection().is_ok(),
+            _ => true,
+        },
         Err(error) => error.kind() == ErrorKind::DisplayHelp,
     };
     if valid {

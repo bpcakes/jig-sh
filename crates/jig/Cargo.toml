@@ -43,10 +43,7 @@ dev-proxy = ["dep:jig-dev-proxy", "jig-bootstrap/dev-proxy", "jig-context/dev-pr
 [dependencies]
 anyhow.workspace = true
 cap-std.workspace = true
-chrono.workspace = true
-chrono-tz.workspace = true
 clap.workspace = true
-croner.workspace = true
 crossterm.workspace = true
 dirs.workspace = true
 dotenvy.workspace = true
@@ -57,7 +54,6 @@ jig-agents.workspace = true
 jig-bootstrap.workspace = true
 jig-commands.workspace = true
 jig-context.workspace = true
-jig-dashboard.workspace = true
 jig-contract.workspace = true
 jig-agents-tui.workspace = true
 jig-core.workspace = true
@@ -66,7 +62,6 @@ jig-execution.workspace = true
 jig-features.workspace = true
 jig-file-budget.workspace = true
 jig-git.workspace = true
-jig-loops.workspace = true
 jig-owned-process.workspace = true
 jig-policy.workspace = true
 jig-repository.workspace = true
@@ -74,7 +69,6 @@ jig-rust.workspace = true
 jig-state.workspace = true
 jig-typescript.workspace = true
 jig-tui.workspace = true
-jig-ui.workspace = true
 jig-vault.workspace = true
 jig-vault-tui.workspace = true
 libc.workspace = true
@@ -104,7 +98,6 @@ unicode-normalization.workspace = true
 jig-bootstrap = { workspace = true, features = ["test-support"] }
 jig-commands = { workspace = true, features = ["test-support"] }
 jig-context = { workspace = true, features = ["test-support"] }
-jig-loops = { workspace = true, features = ["test-support"] }
 jig-policy = { workspace = true, features = ["test-support"] }
 jig-repository = { workspace = true, features = ["test-support"] }
 jig-state = { workspace = true, features = ["test-support"] }

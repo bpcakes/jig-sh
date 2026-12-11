@@ -12,6 +12,19 @@
   resource probes, and workers keep the full proof, because a leftover process
   there could change what a check reports or hold a Cargo build claim.
 
+### Removed
+
+- Removed `jig loop`, including scheduled Codex tasks and PR repair. Before
+  upgrading, disable external dispatch jobs, inspect occurrences and retained
+  worktrees with the previous runtime, and remove `[loop]` and its subtables
+  from `.jig.toml`.
+- Removed the repository dashboard (`jig ui`, including `--json`) and aggregate
+  `jig status` (including `--tui` and `--json`). Use `jig state summary` to
+  find recent run IDs, `jig status run RUN_ID --json` to inspect a failed check.
+
+- Removed `jig info inputs`, its `freshness` alias, and its patch generator.
+  Use `jig info targets --projection agent-v1 --json` to inspect existing declarations.
+
 ### Fixed
 
 - On Linux, a command that Jig runs is now killed when Jig itself is killed,

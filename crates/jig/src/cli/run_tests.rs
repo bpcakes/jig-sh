@@ -174,7 +174,6 @@ fn ok_false_fails_only_the_commands_whose_result_is_an_outcome() {
 
     let failure = |args: &[&str]| match Cli::try_parse_from(args).unwrap().command {
         CommandKind::Agent(command) => command.into_dispatch().failure,
-        CommandKind::Loop(command) => command.into_dispatch().failure,
         CommandKind::State(command) => command.into_dispatch().failure,
         CommandKind::Check(opts) => opts.into_dispatch().unwrap().failure,
         CommandKind::Run(opts) => opts.into_dispatch().unwrap().failure,
@@ -182,9 +181,6 @@ fn ok_false_fails_only_the_commands_whose_result_is_an_outcome() {
     };
     for args in [
         &["jig", "agent", "doctor"][..],
-        &["jig", "loop", "tick"][..],
-        &["jig", "loop", "dispatch"][..],
-        &["jig", "loop", "run"][..],
         &["jig", "check", "test"][..],
         &["jig", "run", "api:test"][..],
     ] {
@@ -193,7 +189,6 @@ fn ok_false_fails_only_the_commands_whose_result_is_an_outcome() {
     // Reports stay inspectable: their JSON may carry `ok: false` without
     // turning the report into a CLI error.
     for args in [
-        &["jig", "loop", "status"][..],
         &["jig", "agent", "bootstrap"][..],
         &["jig", "state", "summary"][..],
     ] {

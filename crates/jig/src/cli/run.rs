@@ -10,7 +10,6 @@ use super::structured_error::{
     is_json_output_already_emitted, is_structured_json_failure, json_error_payload,
     json_output_already_emitted, json_reported_error,
 };
-use super::ui::{name_ui_error, run_ui_command};
 use super::vault::run::run_vault_command;
 use super::{Cli, CommandKind};
 use crate::cli::runtime_dispatch::{RuntimeDispatch, dispatch_runtime};
@@ -23,16 +22,7 @@ pub(crate) fn run() -> Result<()> {
     enforce_vault_passphrase_startup_boundary(&cli.command);
     let json_output = cli.json;
     let report_json_errors = should_report_json_command_errors(json_output, &cli.command);
-    let name_ui_errors = json_output && matches!(cli.command, CommandKind::Ui(_));
-    let result = validate_launcher_repository_scope(&cli)
-        .map_err(|error| {
-            if name_ui_errors {
-                name_ui_error(error)
-            } else {
-                error
-            }
-        })
-        .and_then(|()| run_command(cli));
+    let result = validate_launcher_repository_scope(&cli).and_then(|()| run_command(cli));
     if report_json_errors {
         return report_json_command_error(result);
     }
@@ -52,7 +42,6 @@ fn run_command(cli: Cli) -> Result<()> {
         CommandKind::Presets => run_presets_command(json_output),
         CommandKind::Adopt(opts) => run_adopt_command(opts, json_output),
         CommandKind::Update(opts) => run_update_command(opts, json_output),
-        CommandKind::Ui(opts) => run_ui_command(opts, json_output),
         CommandKind::Doctor => super::doctor::run_doctor_command(json_output),
         CommandKind::Info(opts) => super::info::run_info_command(opts, json_output),
         CommandKind::Status(opts) => super::status::run::run_status_command(opts, json_output),
@@ -84,8 +73,6 @@ fn run_command(cli: Cli) -> Result<()> {
             super::claude::run::run_claude_command(command, json_output)
         }
         CommandKind::Codex(command) => run_codex_command(command, json_output),
-        // Argument parsing rejects the retired namespace before dispatch.
-        CommandKind::Loop(command) => dispatch_runtime(command.into_dispatch(), json_output),
         CommandKind::State(command) => dispatch_runtime(command.into_dispatch(), json_output),
     }
 }
@@ -95,15 +82,6 @@ fn report_json_command_error(result: Result<()>) -> Result<()> {
         Ok(()) => Ok(()),
         Err(error) if is_structured_json_failure(&error) => Err(error),
         Err(error) if is_json_output_already_emitted(&error) => Err(error),
-        Err(error) if error.is::<super::structured_error::JsonCommandError>() => {
-            let named = error
-                .downcast_ref::<super::structured_error::JsonCommandError>()
-                .expect("checked named JSON command error");
-            let mut payload = json_error_payload("command_failed", &named.to_string(), 1);
-            payload["command"] = serde_json::json!(named.command);
-            print_json(&payload)?;
-            Err(json_reported_error(1))
-        }
         Err(error) => {
             print_json(&json_error_payload(
                 "command_failed",
@@ -129,8 +107,6 @@ mod launcher_handoff;
 mod vault_environment;
 mod workflow_recovery;
 use argument_parsing::parse_cli;
-#[cfg(test)]
-pub(super) use argument_parsing::post_parse_usage_error;
 use launcher_handoff::{run_runtime_compatible, validate_launcher_repository_scope};
 use vault_environment::enforce_vault_passphrase_startup_boundary;
 #[cfg(test)]

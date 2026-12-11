@@ -5,7 +5,7 @@ set -eu
 # jig-release-runtime-pin:v1
 # jig-check-subcommands:fmt,lint,clippy,test,test-locked,typescript-lint,typescript-typecheck,typescript-build,typescript-coverage,sqlx,sqlc,schema,contract,agent-map,agent-guides,migration-immutability,sqlx-unchecked-non-test
 # jig-capability-only-subcommands:adopt,claude,codex,doctor,init,presets,update
-# jig-repository-scope-subcommands:agent,agent-map,bootstrap,check,dev,file-budget,generate-sqlx-unchecked-queries-todo,info,loop,migration,migration-add,proxy,run,schema-dump,setup,sqlx,state,status,ui,vault
+# jig-repository-scope-subcommands:agent,agent-map,bootstrap,check,dev,file-budget,generate-sqlx-unchecked-queries-todo,info,migration,migration-add,proxy,run,schema-dump,setup,sqlx,state,status,vault
 # jig-global-flags:--json
 
 # Keep launcher behavior synchronized with scripts/jig in the jig-sh source
@@ -208,7 +208,7 @@ jig_capability_only_requested() {
           check)
             ;;
           # jig-repository-scope-subcommands-begin
-          agent | agent-map | bootstrap | dev | file-budget | generate-sqlx-unchecked-queries-todo | info | loop | migration | migration-add | proxy | run | schema-dump | setup | sqlx | state | status | ui | vault)
+          agent | agent-map | bootstrap | dev | file-budget | generate-sqlx-unchecked-queries-todo | info | migration | migration-add | proxy | run | schema-dump | setup | sqlx | state | status | vault)
             # jig-repository-scope-subcommands-end
             return 1
             ;;

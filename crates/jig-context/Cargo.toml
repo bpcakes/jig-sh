@@ -21,10 +21,7 @@ test-support = []
 
 [dependencies]
 anyhow.workspace = true
-chrono.workspace = true
-chrono-tz.workspace = true
 clap.workspace = true
-croner.workspace = true
 globset.workspace = true
 jig-contract.workspace = true
 jig-core.workspace = true
