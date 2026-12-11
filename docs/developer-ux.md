@@ -172,8 +172,7 @@ The daily developer loop is built around a few stable verbs:
 - `scripts/jig check ...` runs configured repo checks and records each run in run history.
 - `scripts/jig file-budget audit` provides standalone source-size diagnostics without creating runs.
 - `scripts/jig state summary` summarizes run history: runs, target results, failures, and the most recent target results. `scripts/jig work` was removed and is an unknown command.
-- `scripts/jig status` collects local repository, lease, and attempt state; `--tui` makes that aggregate navigable in the terminal.
-- `scripts/jig ui` opens the unified read-only terminal dashboard over the same local state.
+- `scripts/jig status run RUN_ID` shows the recorded plan and target results for one run.
 - `scripts/jig agent doctor` remains the focused local agent tooling check.
 - `scripts/jig claude homes` lists Claude Code configuration directories; `scripts/jig claude launch` opens the shared searchable picker or an explicit home. Add `--usage` for subscription limits. `scripts/jig claude resume SESSION_ID` reports lookup progress while finding the home whose transcripts hold a session, then resumes it with Claude.
 - `scripts/jig codex homes` shows the authenticated account in each local Codex home; bare `scripts/jig codex launch` opens an immediate searchable picker whose account, quota remaining, and at-current-pace projection fill in without blocking navigation. The picker marks the inspected home with the best projected outcome—most headroom or least overrun—without reordering results. `scripts/jig codex launch HOME` selects one account/state root directly. `scripts/jig codex resume SESSION_ID` reports lookup progress while finding the state root that owns a session, then launches Codex. Launch and resume forward Codex arguments after `--`.
@@ -291,29 +290,6 @@ may appear before or after target selectors, for example
 Jig provides an offline repair path for its own repository state. `scripts/jig state diagnose` reports stream sizes and integrity without mutating state and recommends run archiving once `runs.jsonl` reaches 8 MiB. Legacy `receipts.jsonl`, `sessions.jsonl`, `plans.jsonl`, and `decisions.jsonl` streams are still sized and checked, but Jig no longer reads them; keep them as history or remove them. `state compact sessions` was removed, and `state restore --backup <path>` no longer restores the sessions backups it created.
 
 Run retention is also local. Checks record run history, and each loop occurrence records its own evidence under Git metadata, kept while the occurrence stays in loop history. `state archive --before <date>` compresses completed runs that ended before the cutoff into ignored `.agent/.cache/state-archives/`, writes an exact manifested pre-archive backup under `.agent/.cache/state-backups/`, and shrinks `runs.jsonl`. `state restore --backup <path>` can restore that exact preimage. Cache artifacts are ignored local recovery aids rather than durable backups, and neither operation rewrites Git history, so durable retention and committed historical blobs require separate, coordinated handling.
-
-## Terminal Dashboard
-
-`scripts/jig ui` is the canonical read-only dashboard for local repository and recorder state. `scripts/jig status --tui` enters the same application on Status. Upgrading from 0.3.0 replaces the separate browser and status dashboards and their external status providers.
-
-```sh
-scripts/jig ui                         # start on Timeline
-scripts/jig status --tui               # start on Status
-scripts/jig --json ui                  # one recorder snapshot
-scripts/jig status --json              # one local status snapshot
-```
-
-The three tabs are Status, Timeline, and Health. Status summarizes local repository, harness, loop, and collection observations. Timeline lists finished targets from run history newest-first, with each run, conclusion, exit code, duration, and the output tail of a target that did not succeed. Health shows recent failed, timed-out, and blocked targets with their output tail, per-target aggregates, loop runs, and loop attempts and occurrences that need attention. A loop run's detail names the `scripts/jig loop show` command that reports its evidence. The Work tab, plan detail, and session, plan, and decision rows were removed with structured work.
-
-At the top level, use Tab or Shift-Tab, left/right, or `1` through `3` to switch tabs; `j`/`k`, up/down, PageUp/PageDown, Home, and End move through lists; and `q` or Ctrl-C quits. Enter opens the selected item on Timeline or Health. `f`/`F` plus `-`/`+` control the Timeline filter and row limit. `r` and `R` refresh local data. Escape closes detail first and quits only from the top level. Detail views retain the movement keys, and `h`/`l` or left/right scroll horizontally.
-
-Local collection defaults to a 10-second completion-relative schedule. Refreshes never overlap, run through one cancellable worker, and publish repository status and recorder state as one epoch. A damaged state stream remains a visible local error while usable observations stay available. Neither entrypoint writes state, fetches remotes, or executes actions.
-
-The full layout is comfortable at 108 by 24 cells or larger and supported from 72 by 20. Terminals from 40 by 12 use a compact layout; smaller terminals show a safe micro summary. Both stdin and stdout must be terminals. When redirected, the interactive command exits nonzero with guidance to use `jig ui --json` for recorder data or `jig status --json` for local status data, and terminal state is restored on cancellation or failure.
-
-The recorder JSON document uses schema version 4, whose loop occurrences report `worker_invoked` instead of a worker receipt ID. It is a one-shot, read-only document rather than an address for a running service. `jig ui --timeline-limit 1..1000` applies to that entrypoint's TUI and recorder JSON and defaults to 120. Refresh options are invalid with JSON. Limits and partial collection errors are serialized explicitly; see [Public Contract](public-contract.md#dashboard-and-status-output) for field and bound details. `jig status --json` uses its separate local-status schema version 4.
-
-The 0.3.0 cutover removes the browser server, browser URLs, and HTTP snapshot endpoints. The old `--port` option is accepted only by a hidden migration shim that exits with status 2 and directs callers to the terminal or one-shot JSON forms; it may stop parsing in a later release. Callers needing the browser transport can continue using 0.3.0. The cutover does not change generated launcher scope or itself require a new contract epoch because `ui` and `status` remain runtime-owned repository commands.
 
 ## Dev Proxy
 

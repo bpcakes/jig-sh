@@ -13,7 +13,7 @@ documentation.workspace = true
 name = "jig_state"
 
 [features]
-# Test clock, dashboard scan counters, and blocking lease helpers for
+# Test clock and blocking lease helpers for
 # dependents' tests.
 test-support = []
 

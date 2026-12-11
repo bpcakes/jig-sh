@@ -10,13 +10,6 @@ use crate::exit::CliExit;
 #[derive(Debug)]
 struct JsonOutputAlreadyEmitted(anyhow::Error);
 
-/// A failure before any output that the JSON error document names by command.
-#[derive(Debug)]
-pub(super) struct JsonCommandError {
-    pub(super) command: &'static str,
-    message: String,
-}
-
 impl std::fmt::Display for JsonOutputAlreadyEmitted {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{:#}", self.0)
@@ -24,14 +17,6 @@ impl std::fmt::Display for JsonOutputAlreadyEmitted {
 }
 
 impl std::error::Error for JsonOutputAlreadyEmitted {}
-
-impl std::fmt::Display for JsonCommandError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for JsonCommandError {}
 
 pub(super) fn json_error_payload(
     kind: &'static str,
@@ -59,14 +44,6 @@ pub(super) fn json_reported_error(exit_status: i32) -> anyhow::Error {
 
 pub(super) fn json_output_already_emitted(error: anyhow::Error) -> anyhow::Error {
     JsonOutputAlreadyEmitted(error).into()
-}
-
-pub(super) fn json_command_error(command: &'static str, error: anyhow::Error) -> anyhow::Error {
-    JsonCommandError {
-        command,
-        message: format!("{error:#}"),
-    }
-    .into()
 }
 
 pub(super) fn is_json_output_already_emitted(error: &anyhow::Error) -> bool {

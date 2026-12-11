@@ -1,72 +1,9 @@
+//! Wire types for `jig loop status`.
+
 use serde::{Deserialize, Serialize};
 
-use super::{
-    LoopCodexTask, LoopLease, LoopSchedule, LoopScheduleState, LoopStateError, RecorderEpochId,
-};
-
-pub const STATUS_SCHEMA_VERSION: u64 = 4;
-pub const STATUS_COMMAND: &str = "status";
-pub const STATUS_ROOT_FIELDS: &[&str] = &[
-    "ok",
-    "command",
-    "schema_version",
-    "observed_at_ms",
-    "outcome",
-    "repository",
-    "loops",
-    "errors",
-];
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StatusOutcome {
-    Complete,
-    Partial,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct StatusSnapshot {
-    pub ok: bool,
-    pub command: String,
-    pub schema_version: u64,
-    pub observed_at_ms: u64,
-    pub outcome: StatusOutcome,
-    pub repository: StatusRepositoryObservation,
-    pub loops: Option<StatusLoopObservation>,
-    pub errors: Vec<StatusCollectionError>,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct StatusLocalSnapshot {
-    pub epoch_id: RecorderEpochId,
-    pub observed_at_ms: u64,
-    pub repository: StatusRepositoryObservation,
-    pub loops: Option<StatusLoopObservation>,
-    pub errors: Vec<StatusCollectionError>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-pub struct StatusRepositoryObservation {
-    pub name: String,
-    pub default_branch: String,
-    pub head_revision: Option<String>,
-    pub branch: Option<String>,
-    pub detached: bool,
-    pub dirty: Option<bool>,
-    pub upstream: Option<UpstreamObservation>,
-}
-
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct UpstreamObservation {
-    pub reference: String,
-    pub ahead: u64,
-    pub behind: u64,
-    pub state: String,
-    pub basis: String,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct StatusLoopObservation {
+pub(crate) struct StatusLoopObservation {
     pub ok: bool,
     pub command: String,
     pub workflows: Vec<StatusLoopWorkflow>,
@@ -80,13 +17,13 @@ pub struct StatusLoopObservation {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct StatusLoopAttention {
+pub(crate) struct StatusLoopAttention {
     pub exhausted_attempts: Vec<StatusLoopAttempt>,
     pub scheduled_occurrences: Vec<StatusScheduledOccurrence>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct StatusLoopWorkflow {
+pub(crate) struct StatusLoopWorkflow {
     pub id: String,
     pub kind: String,
     pub enabled: bool,
@@ -104,7 +41,7 @@ pub struct StatusLoopWorkflow {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct StatusLoopAttempt {
+pub(crate) struct StatusLoopAttempt {
     pub key: String,
     pub workflow_id: String,
     pub item_key: String,
@@ -121,7 +58,7 @@ pub struct StatusLoopAttempt {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct StatusScheduledOccurrence {
+pub(crate) struct StatusScheduledOccurrence {
     pub occurrence_id: String,
     pub workflow_id: String,
     pub scheduled_at_ms: u64,
@@ -144,14 +81,39 @@ pub struct StatusScheduledOccurrence {
     pub error: Option<String>,
 }
 
-/// Compatibility name for an attempt selected into the exhausted collection.
-/// Selection belongs to the status producer; the observation has the same
-/// fields and wire format as every other status attempt.
-pub type StatusExhaustedAttempt = StatusLoopAttempt;
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(crate) struct LoopSchedule {
+    pub cron: String,
+    pub timezone: String,
+}
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct StatusCollectionError {
-    pub scope: String,
-    pub code: String,
-    pub message: String,
+pub(crate) struct LoopScheduleState {
+    pub due_at_ms: Option<u64>,
+    pub next_at_ms: u64,
+    pub last_scheduled_at_ms: Option<u64>,
+    pub last_status: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(crate) struct LoopCodexTask {
+    pub prompt_file: String,
+    pub model: Option<String>,
+    pub sandbox: String,
+    pub checkout: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(crate) struct LoopLease {
+    pub key: String,
+    pub owner: String,
+    pub acquired_at_ms: u64,
+    pub expires_at_ms: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(crate) struct LoopStateError {
+    pub kind: String,
+    pub workflow_id: Option<String>,
+    pub error: String,
 }

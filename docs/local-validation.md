@@ -25,16 +25,11 @@ A file counts as changed when a commit since the merge base of `origin/master`
 touched it, even if the working tree has since restored its original contents,
 or when it is staged, unstaged, or untracked. Each changed workspace package
 selects its own tests and those of every package that depends on it, through
-nextest's `rdeps()`. Packages whose tests read another package's files without
-depending on it are listed in the script's `EXTRA_CONSUMERS` table; a guard test
-in `scripts/tests/test_jig_rust_affected.py` fails when a crate names another
-crate's directory without such an edge.
+nextest's `rdeps()`. A guard test checks cross-package file reads against Cargo dependencies.
 
 Files outside every crate select the tests that read them, as listed in the
 script's `OUTSIDE_PACKAGE_READERS` table. For example, `templates/` selects
-jig-bootstrap, which embeds the templates, and its dependents, while `docs/`,
-`README.md`, `CHANGELOG.md`, and `agent-map.md` select jig-sh's
-`ui_architecture` tests. Every change to a tracked file also selects jig-sh's
+jig-bootstrap, which embeds the templates, and its dependents. Every change to a tracked file also selects jig-sh's
 `supported_host_surface` tests, which scan every tracked file. Paths that no
 test reads, such as `.agent/state/`, `.beads/`, other workflows, and Python
 tests, select nothing else. Build and test-harness inputs run the whole suite:

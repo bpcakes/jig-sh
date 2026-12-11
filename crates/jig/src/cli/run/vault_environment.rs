@@ -29,7 +29,6 @@ impl CommandKind {
             | Self::Run(_)
             | Self::FileBudget(_)
             | Self::Status(_)
-            | Self::Ui(_)
             | Self::Loop(_)
             | Self::Migration(_)
             | Self::Sqlx(_)

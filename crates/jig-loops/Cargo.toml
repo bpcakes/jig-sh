@@ -27,7 +27,6 @@ croner.workspace = true
 fs4.workspace = true
 jig-agents.workspace = true
 jig-context.workspace = true
-jig-dashboard.workspace = true
 jig-execution.workspace = true
 jig-git.workspace = true
 jig-owned-process.workspace = true

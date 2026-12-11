@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Removed
+
+- Removed the repository dashboard (`jig ui`, including `--json`) and aggregate
+  `jig status` (including `--tui` and `--json`). Use `jig state summary` to
+  find recent run IDs, `jig status run RUN_ID --json` to inspect a failed
+  check, and `jig loop status` to inspect workflows.
+
 ## v0.9.4 - 2026-12-03
 
 ### Fixed

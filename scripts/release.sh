@@ -11,7 +11,6 @@ PACKAGE_NAME="jig-sh"
 PUBLISH_PACKAGE_NAMES=(
   "jig-contract"
   "jig-core"
-  "jig-dashboard"
   "jig-file-budget"
   "jig-git"
   "jig-owned-process"
@@ -32,7 +31,6 @@ PUBLISH_PACKAGE_NAMES=(
   "jig-tui"
   "jig-vault-tui"
   "jig-agents-tui"
-  "jig-ui"
   "jig-agents"
   "jig-loops"
   "$PACKAGE_NAME"
@@ -109,7 +107,6 @@ crate_dir_for_package() {
   case "$1" in
     jig-contract) printf '%s\n' "crates/jig-contract" ;;
     jig-core) printf '%s\n' "crates/jig-core" ;;
-    jig-dashboard) printf '%s\n' "crates/jig-dashboard" ;;
     jig-file-budget) printf '%s\n' "crates/jig-file-budget" ;;
     jig-git) printf '%s\n' "crates/jig-git" ;;
     jig-owned-process) printf '%s\n' "crates/jig-owned-process" ;;
@@ -130,7 +127,6 @@ crate_dir_for_package() {
     jig-tui) printf '%s\n' "crates/jig-tui" ;;
     jig-vault-tui) printf '%s\n' "crates/jig-vault-tui" ;;
     jig-agents-tui) printf '%s\n' "crates/jig-agents-tui" ;;
-    jig-ui) printf '%s\n' "crates/jig-ui" ;;
     jig-agents) printf '%s\n' "crates/jig-agents" ;;
     jig-loops) printf '%s\n' "crates/jig-loops" ;;
     jig-sh) printf '%s\n' "crates/jig" ;;

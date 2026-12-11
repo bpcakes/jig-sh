@@ -49,12 +49,10 @@ mod info;
 mod launcher_command_lists;
 mod runtime;
 mod signal_supervision;
-mod status;
 #[cfg(test)]
 use jig_context::test_support as test_env;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod test_process;
-mod ui;
 
 // Shared protocol between generated optional Cargo command defaults and
 // `work check`: keep this prefix stable unless both sides change.

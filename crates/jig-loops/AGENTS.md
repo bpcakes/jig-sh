@@ -6,7 +6,7 @@
 
 ## Key entrypoints
 
-- `src/lib.rs`: `dispatch_with_observer`, `status_with_cancellation`, `typed_status_with_cancellation`, and the `jig loop` request types from `src/request.rs`.
+- `src/lib.rs`: `dispatch_with_observer`, `status_with_cancellation`, and the `jig loop` request types from `src/request.rs`.
 - `src/schedule.rs` and `src/schedule/`: due dispatch, cron schedules, and run policy.
 - `src/engine.rs` and `src/engine/`: ticks, status, and attempt maintenance.
 - `src/occurrence.rs` and `src/occurrence/`: occurrence claims, attention, history, and persistence.
@@ -14,7 +14,7 @@
 - `src/state.rs` and `src/state/`: loop leases, attempts, and JSON caches.
 - `src/codex_task.rs`, `src/worker_runner.rs`: Codex task checkout, preflight, and worker execution.
 - `src/pr_manager.rs` and `src/pr_manager/`: PR repair, review threads, and pushes.
-- `src/dashboard.rs`: typed loop status in `jig-dashboard`'s contracts.
+- `src/status.rs`: response types for `jig loop status`.
 
 ## Edit here for X
 

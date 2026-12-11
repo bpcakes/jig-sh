@@ -11,7 +11,7 @@
 - `src/jsonl.rs` and `src/jsonl/`: locked and streaming JSONL reads and appends.
 - `src/execution_leases.rs`, `src/resource_leases.rs`: repository execution and resource claims.
 - `src/summary.rs`, `src/diagnostics.rs`, `src/maintenance.rs`: `jig state summary`, `diagnose`, and `restore`.
-- `src/cancellation.rs`: the status-collection cancellation error shared with status and dashboard readers.
+- `src/cancellation.rs`: cancellation for state and loop collection.
 
 ## Edit here for X
 
@@ -26,7 +26,7 @@
 - Treat `.agent/state/*.jsonl` as append-only unless a migration path is explicit, and preserve generated-repo compatibility for existing records.
 - Keep this crate independent from CLI, runtime execution, bootstrap, and vault secret handling.
 - Diagnostic Git commands use `jig-git` program selection and environment scrubbing, with bounded process supervision from `jig-owned-process`.
-- The test clock (`set_test_now_ms`), dashboard scan counters, and blocking lease helpers exist only under `cfg(test)` or the `test-support` feature, which dependents enable from `[dev-dependencies]` only. Production `now_ms` always reads the system clock.
+- The test clock (`set_test_now_ms`) and blocking lease helpers exist only under `cfg(test)` or the `test-support` feature, which dependents enable from `[dev-dependencies]` only. Production `now_ms` always reads the system clock.
 - Resource-lease tests re-run their own test binary by exact test path; keep those paths in `src/resource_leases/tests.rs` in step with module moves.
 
 ## Common commands
