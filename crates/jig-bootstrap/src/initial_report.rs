@@ -195,10 +195,6 @@ pub(super) fn initial_next_steps(
     }
     if result.minimal_footprint {
         steps.push(
-            "Add [[loop.workflows]] entries to .jig.toml, then run jig loop tick / jig loop run."
-                .into(),
-        );
-        steps.push(
             "Re-run jig adopt . --write (without --minimal) when you want the full harness.".into(),
         );
         if command == InitialCommand::Adopt {
@@ -247,7 +243,7 @@ pub(super) fn initial_notes(
         vec![
             "The minimal footprint allows .jig.toml, .agent/ scaffolding, and root .gitignore and .gitattributes when supplied by the template; it omits scripts/, workflows, AGENTS.md, agent-map.md.".into(),
             "harness_footprint = \"minimal\" is stored in .jig.toml so jig update keeps the same footprint until you re-adopt without --minimal.".into(),
-            "Invoke the installed jig binary directly for loop commands; there is no scripts/jig launcher yet.".into(),
+            "Invoke the installed jig binary directly in a minimal repository.".into(),
         ]
     } else {
         vec![

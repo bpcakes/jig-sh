@@ -69,7 +69,6 @@ fn command_inventory_has_stable_schema_order_and_grouped_human_output() {
     for heading in [
         "Get started:",
         "Develop:",
-        "Workflows:",
         "Project data:",
         "Local services:",
         "Agent and automation:",
@@ -224,8 +223,6 @@ marketplaces = []
         "needs_setup",
         "bootstrap_tool_invalid",
     );
-    assert_eq!(command_by_name(&output, "loop")["status"], "ready");
-    assert_eq!(command_by_name(&output, "loop")["reason_code"], Value::Null);
     assert_command_status(&output, "sqlx", "not_configured", "sqlx_disabled");
     assert!(
         command_by_name(&output, "sqlx")["next_step"]
@@ -263,36 +260,6 @@ marketplaces = []
             .unwrap()
             .contains(&format!("`{launcher} check contract`"))
     );
-
-    let config_path = temp.path().join(".jig.toml");
-    let mut config = fs::read_to_string(&config_path).unwrap();
-    config.push_str(
-        r#"
-[[loop.workflows]]
-id = "disabled"
-kind = "noop_status"
-enabled = false
-"#,
-    );
-    fs::write(config_path, config).unwrap();
-    let ctx = RepoContext::load_from_root(temp.path().to_path_buf()).unwrap();
-    let output = info_with_capabilities(
-        &ctx,
-        VaultCapability {
-            available: true,
-            initialized: false,
-            home: None,
-            scope: None,
-            scope_id: None,
-            main_checkout_root: None,
-            worktree_local: false,
-            format_version: None,
-            error: None,
-        },
-        &agent,
-    );
-    assert_eq!(command_by_name(&output, "loop")["status"], "ready");
-    assert_eq!(command_by_name(&output, "loop")["reason_code"], Value::Null);
 }
 
 #[test]
@@ -334,7 +301,7 @@ fn command_inventory_without_repo_context_keeps_onboarding_commands_available() 
     ] {
         assert_eq!(command_by_name(&output, name)["status"], "ready", "{name}");
     }
-    for name in ["update", "bootstrap", "setup", "info", "check", "loop"] {
+    for name in ["update", "bootstrap", "setup", "info", "check"] {
         assert_command_status(&output, name, "needs_setup", "repo_context_unavailable");
     }
     assert!(
@@ -363,7 +330,6 @@ fn command_inventory_without_repo_context_keeps_onboarding_commands_available() 
     for heading in [
         "Get started:",
         "Develop:",
-        "Workflows:",
         "Project data:",
         "Local services:",
         "Agent and automation:",

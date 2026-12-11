@@ -48,63 +48,10 @@ fn parses_top_level_info_command_and_explain_alias() {
     let rejected = Cli::try_parse_from(["jig", "info", "--summary"]);
     assert!(rejected.is_err());
 
-    let inputs = Cli::try_parse_from(["jig", "info", "inputs", "--json"]).unwrap();
-    assert!(inputs.json);
-    assert!(matches!(
-        inputs.command,
-        CommandKind::Info(InfoOpts {
-            subject: Some(InfoCommand::Inputs(_)),
-            ..
-        })
-    ));
-
-    // `freshness` stays accepted as a hidden alias for existing automation.
-    let alias = Cli::try_parse_from(["jig", "info", "freshness", "--json"]).unwrap();
-    assert!(matches!(
-        alias.command,
-        CommandKind::Info(InfoOpts {
-            subject: Some(InfoCommand::Inputs(_)),
-            ..
-        })
-    ));
-}
-
-#[test]
-fn freshness_assertions_require_explicit_targets_and_input_ownership() {
-    let cli = Cli::try_parse_from([
-        "jig",
-        "info",
-        "inputs",
-        "--target",
-        "workspace:fmt",
-        "--assert-worktree",
-        "--assert-exhaustive",
-        "--input",
-        "assets/**",
-        "--patch",
-        "--json",
-    ])
-    .unwrap();
-    assert!(cli.json);
-    let CommandKind::Info(InfoOpts {
-        subject: Some(InfoCommand::Inputs(opts)),
-        ..
-    }) = cli.command
-    else {
-        panic!("expected freshness preview");
-    };
-    assert_eq!(opts.targets[0].to_string(), "workspace:fmt");
-    assert!(opts.assert_worktree && opts.assert_exhaustive && opts.patch);
-    assert_eq!(opts.inputs, ["assets/**"]);
-    for args in [
-        vec!["--assert-worktree"],
-        vec!["--assert-exhaustive"],
-        vec!["--target", "workspace:fmt", "--input", "assets/**"],
-        vec!["--target", "workspace:*"],
-    ] {
-        assert!(Cli::try_parse_from(["jig", "info", "freshness"].into_iter().chain(args)).is_err());
+    for subject in ["inputs", "freshness"] {
+        let error = Cli::try_parse_from(["jig", "info", subject]).unwrap_err();
+        assert_eq!(error.kind(), clap::error::ErrorKind::InvalidSubcommand);
     }
-    assert!(Cli::try_parse_from(["jig", "info", "freshness", "--patch"]).is_ok());
 }
 
 #[test]
@@ -151,7 +98,6 @@ fn agent_projection_rejects_info_views_without_target_records() {
             "agent-v1",
         ],
         vec!["jig", "info", "go-version", "--projection", "agent-v1"],
-        vec!["jig", "info", "freshness", "--projection", "agent-v1"],
     ] {
         let cli = Cli::try_parse_from(argv).unwrap();
         let CommandKind::Info(opts) = cli.command else {

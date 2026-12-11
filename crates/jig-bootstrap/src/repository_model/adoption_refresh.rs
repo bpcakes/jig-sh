@@ -249,15 +249,9 @@ fn generated_action(action: &ActionSpec, model: &AuthoredRepositoryModel) -> boo
     // A policy assertion belongs to this implementation and its input set.
     // Retain the whole action, including its runner, when refreshing capabilities.
     // Transplanting the assertion onto a replacement runner would be unsound.
-    if jig_repository::freshness::adoption::is_authored(
-        action,
-        "source_state",
-        action.source_state.is_some(),
-    ) || jig_repository::freshness::adoption::is_authored(
-        action,
-        "inputs_policy",
-        action.inputs_policy.is_some(),
-    ) || action.inputs_policy == Some(jig_contract::ActionInputsPolicy::Exhaustive)
+    if is_authored(action, "source_state", action.source_state.is_some())
+        || is_authored(action, "inputs_policy", action.inputs_policy.is_some())
+        || action.inputs_policy == Some(jig_contract::ActionInputsPolicy::Exhaustive)
     {
         return false;
     }
@@ -309,4 +303,12 @@ fn generated_action(action: &ActionSpec, model: &AuthoredRepositoryModel) -> boo
                 })
         }
     }
+}
+
+fn is_authored(action: &ActionSpec, field: &str, present: bool) -> bool {
+    present
+        && !matches!(
+            action.provenance.get(field),
+            Some(FieldProvenance::Inferred | FieldProvenance::Inherited)
+        )
 }

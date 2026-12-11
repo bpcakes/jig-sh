@@ -56,20 +56,16 @@ fn find_optional_repo_root_from(start: &Path) -> Result<Option<PathBuf>> {
 impl RepoContext {
     pub fn load_from(root: &Path) -> Result<Self> {
         let config_path = root.join(".jig.toml");
-        let loaded_config = load_config_snapshot(&config_path)?;
+        let config = load_config(&config_path)?;
         let manifest_text = fs::read_to_string(root.join(".agent/jig-contract.json"))?;
         let manifest_authority: serde_json::Value = serde_json::from_str(&manifest_text)?;
         let manifest: ContractManifest = serde_json::from_value(manifest_authority.clone())?;
-        let contract_digest = contract_source_digest(&loaded_config.config, &manifest_authority)?;
+        let contract_digest = contract_source_digest(&config, &manifest_authority)?;
         Ok(Self {
             root: root.to_path_buf(),
-            config: loaded_config.config,
+            config,
             manifest,
             contract_digest,
-            configuration_content_digests: [
-                loaded_config.content_digest,
-                format!("sha256:{:x}", Sha256::digest(manifest_text.as_bytes())),
-            ],
         })
     }
 }

@@ -6,6 +6,19 @@
 
 - Added `jig agy homes`, `launch`, and `resume` for Antigravity, including quota inspection, a profile picker, and automatic selection.
 
+### Removed
+
+- Removed `jig loop`, including scheduled Codex tasks and PR repair. Before
+  upgrading, disable external dispatch jobs, inspect occurrences and retained
+  worktrees with the previous runtime, and remove `[loop]` and its subtables
+  from `.jig.toml`.
+- Removed the repository dashboard (`jig ui`, including `--json`) and aggregate
+  `jig status` (including `--tui` and `--json`). Use `jig state summary` to
+  find recent run IDs, `jig status run RUN_ID --json` to inspect a failed check.
+
+- Removed `jig info inputs`, its `freshness` alias, and its patch generator.
+  Use `jig info targets --projection agent-v1 --json` to inspect existing declarations.
+
 ## v0.9.4 - 2026-12-03
 
 ### Fixed

@@ -49,7 +49,6 @@ fn retract_formatter_inference(
     commands: &BTreeMap<String, String>,
 ) {
     use jig_contract::ActionSourceState;
-    use jig_repository::freshness::adoption::{cargo_formatter, is_read_only_check};
 
     if epoch < jig_contract::freshness::WORKTREE_FRESHNESS_CONTRACT_VERSION
         || action.source_state != Some(ActionSourceState::Worktree)
@@ -67,6 +66,62 @@ fn retract_formatter_inference(
     if cargo_formatter(action, command) {
         action.source_state = Some(ActionSourceState::Git);
     }
+}
+
+fn is_read_only_check(action: &ActionSpec) -> bool {
+    action.intent == ActionIntent::Check
+        && action.effects.contains(&ActionEffect::ReadOnly)
+        && action
+            .effects
+            .iter()
+            .all(|effect| matches!(effect, ActionEffect::ReadOnly | ActionEffect::Process))
+}
+
+fn cargo_formatter(action: &ActionSpec, command: Option<&str>) -> bool {
+    if !action.arguments.is_empty() {
+        return false;
+    }
+    match &action.runner {
+        ActionRunner::Command {
+            working_directory,
+            environment,
+            ..
+        }
+        | ActionRunner::Shell {
+            working_directory,
+            environment,
+            ..
+        } => {
+            root_directory(working_directory.as_deref())
+                && environment.is_empty()
+                && command.is_some_and(|command| {
+                    command == "cargo fmt --all -- --check"
+                        || command
+                            == jig_repository::shell::optional_cargo_command(
+                                "cargo fmt --all -- --check",
+                                "fmt",
+                            )
+                })
+        }
+        ActionRunner::Argv {
+            program,
+            args,
+            working_directory,
+            environment,
+        } => {
+            root_directory(working_directory.as_deref())
+                && environment.is_empty()
+                && program == "cargo"
+                && args
+                    == &["fmt", "--all", "--", "--check"]
+                        .map(|value| jig_contract::ArgvValue::Literal(value.into()))
+        }
+        ActionRunner::Native { .. } | ActionRunner::RustNextestV1 { .. } => false,
+    }
+}
+
+fn root_directory(directory: Option<&str>) -> bool {
+    matches!(directory, None | Some("."))
 }
 
 /// Default generated and inherited actions conservatively. An explicit authored

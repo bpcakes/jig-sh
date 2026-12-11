@@ -35,7 +35,7 @@ fn setup_summary_reports_orchestration_and_next_step() {
     assert!(summary.contains("Doctor preflight: setup required"));
     assert!(summary.contains("Marketplace registrations: 1 completed"));
     assert!(summary.contains("Contract: passed"));
-    assert!(summary.contains("Next step: jig status"));
+    assert!(summary.contains("Next step: jig info targets"));
     assert!(!summary.contains("scripts/jig dev"));
 }
 
@@ -60,7 +60,7 @@ fn setup_summary_does_not_recommend_dev_without_configured_apps() {
     }));
 
     assert!(summary.contains("Jig setup: ready"));
-    assert!(summary.contains("Next step: jig status"));
+    assert!(summary.contains("Next step: jig info targets"));
     assert!(!summary.contains("Next step: scripts/jig"));
     assert!(!summary.contains("scripts/jig dev"));
 }
@@ -79,7 +79,7 @@ fn setup_summary_uses_safe_next_step_when_dev_app_signal_is_missing() {
         "doctor_after": { "ok": true }
     }));
 
-    assert!(summary.contains("Next step: jig status"));
+    assert!(summary.contains("Next step: jig info targets"));
     assert!(!summary.contains("scripts/jig dev"));
 }
 

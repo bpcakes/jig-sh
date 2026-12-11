@@ -13,8 +13,8 @@ separate processes. Install that prerequisite using the
 [official cargo-nextest installation instructions](https://nexte.st/docs/installation/pre-built-binaries/),
 confirm it with `cargo nextest --version`, then run `scripts/jig doctor` for the
 remaining repository prerequisites. Focused `cargo test -p <package>` commands
-remain supported for crate development, but run the whole `jig-bootstrap`,
-`jig-loops`, and `jig-sh` suites through nextest: many of their tests point
+remain supported for crate development, but run the whole `jig-bootstrap`
+and `jig-sh` suites through nextest: many of their tests point
 `JIG_GIT_BIN` at a scripted Git through the process environment, and under
 plain `cargo test` that leaks into every other test spawning Git in the same
 process.
@@ -43,9 +43,9 @@ During a release, the remote `vVERSION` tag is pushed after the crates publish s
 - `crates/jig-repository/`, `crates/jig-execution/`, `crates/jig-owned-process/`, `crates/jig-state/`, `crates/jig-git/`: action catalog and run planning, supervised execution, child-process ownership, append-only state, and Git reads
 - `crates/jig-{rust,go,typescript,sqlx}/`: stack adapters
 - `crates/jig-file-budget/`, `crates/jig-policy/`: file-budget policy, repository policy checks, agent guides, and the agent map
-- `crates/jig-loops/`, `crates/jig-agents/`: scheduled and manual agent loops; Claude and Codex home discovery and launch
+- `crates/jig-agents/`: Claude and Codex home discovery and launch
 - `crates/jig-dev-proxy/`: local HTTP/HTTPS proxy and process supervision
-- `crates/jig-tui/`, `crates/jig-ui/`, `crates/jig-dashboard/`, `crates/jig-agents-tui/`, `crates/jig-vault/`, `crates/jig-vault-tui/`: TUI foundations, the unified dashboard and its data contracts, the Claude and Codex home picker, and the vault
+- `crates/jig-tui/`, `crates/jig-agents-tui/`, `crates/jig-vault/`, `crates/jig-vault-tui/`: TUI foundations, the Claude and Codex home picker, and the vault
 - `templates/project/`: files rendered into downstream repositories
 - `examples/`: sample `.jig.toml` answer files
 - `scripts/validate-fixtures.sh`: rendered-repository validation; see [local validation](docs/local-validation.md)

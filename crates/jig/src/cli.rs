@@ -22,7 +22,6 @@ mod file_budget;
 mod home_picker;
 mod info;
 mod init_wizard;
-mod loops;
 mod migration;
 mod proxy;
 mod repository_run;
@@ -31,7 +30,6 @@ mod setup_run;
 mod sqlx;
 mod state;
 mod status;
-mod ui;
 mod vault;
 
 pub(crate) use agent::AgentCommand;
@@ -41,12 +39,10 @@ pub(crate) use codex::CodexCommand;
 pub(crate) use comparison::CliExactTreeProvenance;
 pub(crate) use file_budget::FileBudgetCommand;
 pub(crate) use info::InfoOpts;
-pub(crate) use loops::LoopCommand;
 pub(crate) use migration::{MigrationAddOpts, MigrationCommand};
 pub(crate) use proxy::{DevOpts, ProxyCommand};
 pub(crate) use sqlx::SqlxCommand;
 pub(crate) use state::StateCommand;
-pub(crate) use status::StatusOpts;
 pub(crate) use vault::VaultCommand;
 
 // Tests build parsed commands directly, so they also reach the families'
@@ -61,7 +57,6 @@ pub(crate) use {
         ProxyServiceCommand,
     },
     sqlx::{SqlxMigrationCommand, SqlxSchemaCommand},
-    status::StatusCommand,
     vault::{
         VaultAuditCommand, VaultBackupCommand, VaultFieldCommand, VaultImportCommand,
         VaultPassphraseCommand, VaultSecretCommand,
@@ -115,20 +110,6 @@ fn root_after_help() -> String {
         root_commands::categorized_help()
     )
 }
-
-const STATUS_AFTER_HELP: &str = "\
-Collects local Git state and loop leases and attempts.
-The command is read-only and does not fetch remotes.
-
-Collection failures are included as partial status so an operator can inspect
-the remaining snapshot. Human-readable output is the default. Pass --json for
-the versioned aggregate or --tui for the interactive dashboard.
-
-Examples:
-  jig status
-  jig status run RUN_ID
-  jig status --json
-  jig status --tui";
 
 const PRESETS_AFTER_HELP: &str = "\
 Use presets with `jig init` when you want Jig to create starter project code
@@ -251,28 +232,13 @@ pub(crate) enum CommandKind {
         subcommand
     )]
     FileBudget(FileBudgetCommand),
-    /// Aggregate local repository and loop observations.
+    /// Inspect a recorded repository run.
     #[command(
         name = root_commands::STATUS.name,
         display_order = root_commands::STATUS.display_order,
-        after_help = STATUS_AFTER_HELP
+        subcommand
     )]
-    Status(StatusOpts),
-    /// Open the unified terminal dashboard for status and local recorder state.
-    #[command(
-        name = root_commands::UI.name,
-        display_order = root_commands::UI.display_order,
-        after_help = ui::UI_AFTER_HELP
-    )]
-    Ui(ui::UiOpts),
-    /// Run and inspect automated orchestration workflows.
-    #[command(
-        name = root_commands::LOOP.name,
-        display_order = root_commands::LOOP.display_order,
-        subcommand,
-        after_help = loops::LOOP_AFTER_HELP
-    )]
-    Loop(LoopCommand),
+    Status(status::StatusCommand),
     /// Create migrations in the configured backend format.
     #[command(
         name = root_commands::MIGRATION.name,
@@ -472,11 +438,7 @@ mod help_tests;
 #[cfg(test)]
 mod preset_tests;
 #[cfg(test)]
-mod status_tests;
-#[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod ui_tests;
 #[cfg(test)]
 #[path = "cli/tests/vault_lifecycle.rs"]
 mod vault_lifecycle_tests;

@@ -259,7 +259,7 @@ pub(super) fn format_setup_summary(value: &serde_json::Value) -> String {
         ),
     ]);
     if ready {
-        lines.push("Next step: jig status".into());
+        lines.push("Next step: jig info targets".into());
     } else if let Some(step) = value["doctor_after"]["next_required_step"].as_str() {
         lines.push(format!("Next required step: {step}"));
     } else if let Some(step) = value["agent"]["after"]["next_steps"]

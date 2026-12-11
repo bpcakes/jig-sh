@@ -298,7 +298,6 @@ fn runtime_command_from_cli(command: CommandKind) -> RuntimeCommand {
         CommandKind::Dev(opts) => RuntimeCommand::Dev(opts.into()),
         CommandKind::Proxy(command) => RuntimeCommand::Proxy(command.into()),
         CommandKind::Agent(command) => RuntimeCommand::Agent(command.into()),
-        CommandKind::Loop(command) => RuntimeCommand::Loop(command.into()),
         CommandKind::State(command) => RuntimeCommand::State(command.into()),
         CommandKind::Init(_)
         | CommandKind::RuntimeCompatible(_)
@@ -313,8 +312,7 @@ fn runtime_command_from_cli(command: CommandKind) -> RuntimeCommand {
         | CommandKind::Agy(_)
         | CommandKind::Claude(_)
         | CommandKind::Codex(_)
-        | CommandKind::Vault(_)
-        | CommandKind::Ui(_) => {
+        | CommandKind::Vault(_) => {
             panic!("runtime test helper only accepts runtime commands")
         }
     }
@@ -623,7 +621,6 @@ mod argv_runners;
 mod common;
 mod foreground_run;
 mod legacy_loc;
-mod loops;
 mod policy_checks;
 mod repository_execution;
 mod validation_contexts;

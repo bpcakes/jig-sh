@@ -106,8 +106,6 @@ impl CommandKind {
             Self::Run(_) => root_commands::RUN.launcher(),
             Self::FileBudget(_) => root_commands::FILE_BUDGET.launcher(),
             Self::Status(_) => root_commands::STATUS.launcher(),
-            Self::Ui(_) => root_commands::UI.launcher(),
-            Self::Loop(_) => root_commands::LOOP.launcher(),
             Self::Migration(_) => root_commands::MIGRATION.launcher(),
             Self::Sqlx(_) => root_commands::SQLX.launcher(),
             Self::MigrationAdd(_) => root_commands::MIGRATION_ADD,

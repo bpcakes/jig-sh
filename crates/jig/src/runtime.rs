@@ -102,7 +102,6 @@ pub(crate) fn dispatch_with_observer(
         RuntimeCommand::Dev(opts) => crate::dev_proxy::commands::dev(ctx, opts),
         RuntimeCommand::Proxy(command) => crate::dev_proxy::commands::proxy(ctx, command),
         RuntimeCommand::Agent(command) => agent::dispatch_with_observer(ctx, command, observer),
-        RuntimeCommand::Loop(command) => jig_loops::dispatch_with_observer(ctx, command, observer),
         RuntimeCommand::State(command) => dispatch_state(ctx, command, observer),
     }
 }
@@ -139,28 +138,6 @@ pub(crate) fn refreshed_repository_context(ctx: &RepoContext) -> Result<RepoCont
         );
     }
     Ok(current)
-}
-
-pub(crate) fn loop_status_snapshot_with_cancellation(
-    ctx: &RepoContext,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<Value> {
-    jig_loops::status_with_cancellation(
-        ctx,
-        crate::command::LoopStatusRequest { workflow: None },
-        cancelled,
-    )
-}
-
-pub(crate) fn typed_loop_status_snapshot_with_cancellation(
-    ctx: &RepoContext,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<jig_dashboard::StatusLoopObservation> {
-    jig_loops::typed_status_with_cancellation(
-        ctx,
-        crate::command::LoopStatusRequest { workflow: None },
-        cancelled,
-    )
 }
 
 pub(crate) fn dispatch_vault(command: crate::command::VaultCommand) -> Result<Value> {

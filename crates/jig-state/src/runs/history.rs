@@ -1,5 +1,4 @@
-//! Read-only classification of run-history records for summaries and the
-//! dashboard.
+//! Read-only classification of run-history records for state summaries.
 
 use jig_contract::{RunConclusion, TargetRunResult};
 

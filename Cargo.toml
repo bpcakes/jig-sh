@@ -8,14 +8,12 @@ members = [
     "crates/jig-context",
     "crates/jig-contract",
     "crates/jig-core",
-    "crates/jig-dashboard",
     "crates/jig-dev-proxy",
     "crates/jig-execution",
     "crates/jig-features",
     "crates/jig-file-budget",
     "crates/jig-git",
     "crates/jig-go",
-    "crates/jig-loops",
     "crates/jig-owned-process",
     "crates/jig-policy",
     "crates/jig-repository",
@@ -24,7 +22,6 @@ members = [
     "crates/jig-state",
     "crates/jig-tui",
     "crates/jig-typescript",
-    "crates/jig-ui",
     "crates/jig-vault",
     "crates/jig-vault-tui",
 ]
@@ -68,9 +65,7 @@ cap-fs-ext = "4.0.2"
 cap-std = "4.0.2"
 chacha20poly1305 = "0.10.1"
 chrono = "0.4.42"
-chrono-tz = "0.10.4"
 clap = { version = "4.5.50", features = ["derive"] }
-croner = "=3.0.1"
 ctrlc = "3.5.0"
 crossterm = "=0.28.1"
 dirs = "6.0.0"
@@ -86,7 +81,6 @@ hyper = { version = "1.7.0", features = ["full"] }
 hyper-util = { version = "0.1.17", features = ["full"] }
 jig-agents = { path = "crates/jig-agents", version = "=0.9.5-dev" }
 jig-bootstrap = { path = "crates/jig-bootstrap", version = "=0.9.5-dev" }
-jig-dashboard = { path = "crates/jig-dashboard", version = "=0.9.5-dev" }
 jig-dev-proxy = { path = "crates/jig-dev-proxy", version = "=0.9.5-dev" }
 jig-commands = { path = "crates/jig-commands", version = "=0.9.5-dev" }
 jig-context = { path = "crates/jig-context", version = "=0.9.5-dev" }
@@ -98,7 +92,6 @@ jig-features = { path = "crates/jig-features", version = "=0.9.5-dev" }
 jig-file-budget = { path = "crates/jig-file-budget", version = "=0.9.5-dev" }
 jig-git = { path = "crates/jig-git", version = "=0.9.5-dev" }
 jig-go = { path = "crates/jig-go", version = "=0.9.5-dev" }
-jig-loops = { path = "crates/jig-loops", version = "=0.9.5-dev" }
 jig-owned-process = { path = "crates/jig-owned-process", version = "=0.9.5-dev" }
 jig-policy = { path = "crates/jig-policy", version = "=0.9.5-dev" }
 jig-repository = { path = "crates/jig-repository", version = "=0.9.5-dev" }
@@ -107,7 +100,6 @@ jig-sqlx = { path = "crates/jig-sqlx", version = "=0.9.5-dev" }
 jig-state = { path = "crates/jig-state", version = "=0.9.5-dev" }
 jig-tui = { path = "crates/jig-tui", version = "=0.9.5-dev" }
 jig-typescript = { path = "crates/jig-typescript", version = "=0.9.5-dev" }
-jig-ui = { path = "crates/jig-ui", version = "=0.9.5-dev" }
 jig-vault = { path = "crates/jig-vault", version = "=0.9.5-dev" }
 jig-vault-tui = { path = "crates/jig-vault-tui", version = "=0.9.5-dev" }
 libc = "0.2.177"
