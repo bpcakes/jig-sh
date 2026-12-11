@@ -15,16 +15,11 @@ use jig_owned_process::{
     run_owned_process_tree_with_output_policy_and_observer,
 };
 
-use jig_context::{CommandOutputLimit, CommandTimeout};
+use jig_context::CommandOutputLimit;
 
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(25);
 pub const EXECUTION_OUTPUT_CAPTURE_LIMIT: usize = 4 * 1024 * 1024;
 const MAX_OVERFLOW_DIAGNOSTIC_BYTES: usize = 64 * 1024;
-
-pub fn internal_execution_output_limit() -> CommandOutputLimit {
-    CommandOutputLimit::from_bytes(EXECUTION_OUTPUT_CAPTURE_LIMIT as u64)
-        .expect("internal execution output limit is valid")
-}
 
 #[derive(Debug)]
 pub struct ExecutionCommandOutput {
@@ -110,22 +105,6 @@ impl From<anyhow::Error> for ExecutionCommandError {
     }
 }
 
-pub fn run_authoritative_execution_command(
-    command: &mut Command,
-    timeout: CommandTimeout,
-    output_limit: CommandOutputLimit,
-    label: &str,
-    observer: &mut dyn ExecutionControl,
-) -> Result<ExecutionCommandOutput, ExecutionCommandError> {
-    run_authoritative_execution_command_for_duration(
-        command,
-        timeout.duration(),
-        output_limit,
-        label,
-        observer,
-    )
-}
-
 pub fn run_authoritative_execution_command_for_duration(
     command: &mut Command,
     timeout: Duration,
@@ -175,15 +154,6 @@ pub fn run_supervised_execution_command(
         stdout,
         stderr,
     })
-}
-
-pub fn execution_command_error(
-    error: SupervisedExecutionError,
-    timeout: CommandTimeout,
-    output_limit: CommandOutputLimit,
-    label: &str,
-) -> ExecutionCommandError {
-    execution_command_error_for_duration(error, timeout.duration(), output_limit, label)
 }
 
 fn execution_command_error_for_duration(

@@ -10,7 +10,6 @@ mod authority;
 pub(super) use authority::WorkExecutionAuthority;
 mod tracker;
 pub use tracker::WorkTrackerConfig;
-#[allow(unused_imports)]
 pub use tracker::WorkTrackerExport;
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]

@@ -23,7 +23,6 @@ test-support = []
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
-dotenvy.workspace = true
 fs4.workspace = true
 globset.workspace = true
 jig-commands.workspace = true
