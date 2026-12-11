@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Changed
+
+- Git calls behind source checks, such as those `jig file-budget` makes, and
+  `jig doctor` version probes no longer prove that every process they started
+  is gone. Jig still kills anything such a probe leaves in its process group,
+  but it skips the scan of the host's process list, so each call takes about
+  10 ms instead of about 60 ms on a host with 7,800 processes. Check targets,
+  resource probes, and workers keep the full proof, because a leftover process
+  there could change what a check reports or hold a Cargo build claim.
+
 ### Removed
 
 - Removed `jig loop`, including scheduled Codex tasks and PR repair. Before
@@ -14,6 +24,18 @@
 
 - Removed `jig info inputs`, its `freshness` alias, and its patch generator.
   Use `jig info targets --projection agent-v1 --json` to inspect existing declarations.
+
+### Fixed
+
+- On Linux, check targets, configured command tools, and the Git, toolchain,
+  and doctor probes that Jig supervises are now killed when Jig itself is
+  killed, for example by a test timeout, instead of continuing in the
+  background. This covers the command Jig started directly, not processes it
+  started in turn. Commands run by `jig vault run` and `jig vault exec`, and
+  services started by `jig dev`, are not covered and still outlive a killed
+  Jig. Linux clears this protection when the command executes a set-user-ID,
+  set-group-ID, or file-capability binary, or changes its effective or
+  filesystem user or group IDs.
 
 ## v0.9.4 - 2026-12-03
 
