@@ -7,7 +7,7 @@ impl RepoContext {
 
     pub fn load_from_root(root: PathBuf) -> Result<Self> {
         let config_path = root.join(".jig.toml");
-        let loaded_config = load_config_snapshot(&config_path)?;
+        let config = load_config(&config_path)?;
 
         let manifest_path = root.join(".agent/jig-contract.json");
         let manifest_text = fs::read_to_string(&manifest_path)
@@ -17,12 +17,7 @@ impl RepoContext {
                 .with_context(|| format!("Failed to parse {}", manifest_path.display()))?;
         let manifest: ContractManifest = serde_json::from_value(manifest_authority.clone())
             .with_context(|| format!("Failed to parse {}", manifest_path.display()))?;
-        let config = loaded_config.config;
         let contract_digest = contract_source_digest(&config, &manifest_authority)?;
-        let configuration_content_digests = [
-            loaded_config.content_digest,
-            format!("sha256:{:x}", Sha256::digest(manifest_text.as_bytes())),
-        ];
 
         if !is_supported_contract_version(manifest.contract_version) {
             bail!(
@@ -59,7 +54,6 @@ impl RepoContext {
             config,
             manifest,
             contract_digest,
-            configuration_content_digests,
         })
     }
 

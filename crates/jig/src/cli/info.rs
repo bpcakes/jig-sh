@@ -10,7 +10,6 @@ use super::run::finish_after_json_output;
 use super::structured_error::require_json_ok;
 use crate::{doctor, info};
 
-mod freshness;
 pub(super) mod render;
 
 pub(super) const INFO_AFTER_HELP: &str = "\
@@ -78,9 +77,6 @@ impl InfoOpts {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum InfoCommand {
-    /// Preview action input declarations and conservative adoption recommendations.
-    #[command(alias = "freshness")]
-    Inputs(FreshnessOpts),
     /// Print the highest Go module toolchain selector used by managed CI.
     #[command(name = "go-version", hide = true)]
     GoVersion,
@@ -100,33 +96,8 @@ pub(crate) enum InfoCommand {
     Profile { id: String },
 }
 
-#[derive(Args, Debug, Default)]
-pub(crate) struct FreshnessOpts {
-    /// Limit the preview to an exact component:action target (repeatable).
-    #[arg(long = "target")]
-    pub(crate) targets: Vec<jig_contract::TargetId>,
-    /// Assert selected command checks are independent of staging, commits and branches.
-    #[arg(long, requires = "targets")]
-    pub(crate) assert_worktree: bool,
-    /// Assert the reviewed inputs cover every repository file selected checks read.
-    #[arg(long, requires = "targets")]
-    pub(crate) assert_exhaustive: bool,
-    /// Add a repository-relative input glob to each explicitly selected check.
-    #[arg(long = "input", requires = "assert_exhaustive")]
-    pub(crate) inputs: Vec<String>,
-    /// Print a paired unified patch; with --json, include it in the report.
-    #[arg(long)]
-    pub(crate) patch: bool,
-}
-
 pub(super) fn run_info_command(opts: InfoOpts, json_output: bool) -> Result<()> {
     opts.validate_projection()?;
-    if let Some(InfoCommand::Inputs(inputs)) = opts.subject.as_ref() {
-        if opts.commands {
-            bail!("--commands cannot be combined with an info subject");
-        }
-        return freshness::run(inputs, json_output);
-    }
     if matches!(opts.subject.as_ref(), Some(InfoCommand::GoVersion)) {
         if opts.commands {
             bail!("--commands cannot be combined with an info subject");
@@ -134,9 +105,7 @@ pub(super) fn run_info_command(opts: InfoOpts, json_output: bool) -> Result<()> 
         return run_go_version(json_output);
     }
     let request = opts.subject.map(|subject| match subject {
-        InfoCommand::GoVersion | InfoCommand::Inputs(_) => {
-            unreachable!("handled above")
-        }
+        InfoCommand::GoVersion => unreachable!("handled above"),
         InfoCommand::Workspace => InspectRequest::Workspace,
         InfoCommand::Components => InspectRequest::Components,
         InfoCommand::Component { id } => InspectRequest::Component(id),

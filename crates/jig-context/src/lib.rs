@@ -360,7 +360,6 @@ pub struct RepoContext {
     config: RepoConfig,
     manifest: ContractManifest,
     contract_digest: String,
-    configuration_content_digests: [String; 2],
 }
 
 mod loading;
@@ -404,10 +403,6 @@ impl RepoContext {
 
     pub fn contract_digest(&self) -> &str {
         &self.contract_digest
-    }
-
-    pub fn configuration_content_digests(&self) -> &[String; 2] {
-        &self.configuration_content_digests
     }
 
     pub fn root(&self) -> &Path {
@@ -704,7 +699,7 @@ pub const INSTALLER_CACHE_LAYOUT_MARKER: &str =
 mod config_snapshot;
 #[cfg(test)]
 mod contract_tests;
-use config_snapshot::{load_config, load_config_snapshot};
+use config_snapshot::load_config;
 mod defaults;
 mod execution_config;
 mod inputs_policy;
