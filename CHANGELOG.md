@@ -27,10 +27,13 @@
 
 ### Fixed
 
-- On Linux, a command that Jig runs is now killed when Jig itself is killed,
-  for example by a test timeout, instead of continuing in the background.
-  This covers the command Jig started directly, not processes it started in
-  turn. Linux clears this protection when the command executes a set-user-ID,
+- On Linux, check targets, configured command tools, and the Git, toolchain,
+  and doctor probes that Jig supervises are now killed when Jig itself is
+  killed, for example by a test timeout, instead of continuing in the
+  background. This covers the command Jig started directly, not processes it
+  started in turn. Commands run by `jig vault run` and `jig vault exec`, and
+  services started by `jig dev`, are not covered and still outlive a killed
+  Jig. Linux clears this protection when the command executes a set-user-ID,
   set-group-ID, or file-capability binary, or changes its effective or
   filesystem user or group IDs.
 
