@@ -21,8 +21,6 @@ use support::tempdir;
 
 #[path = "cli_json/cognitive_helpers.rs"]
 mod cognitive_helpers;
-#[path = "cli_json/loop_retirement.rs"]
-mod loop_retirement;
 use cognitive_helpers::*;
 
 fn jig() -> Command {

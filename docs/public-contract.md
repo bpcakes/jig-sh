@@ -683,10 +683,6 @@ Archiving and restore change only the current working-tree streams. They never r
 
 Applying archive rewrites and restore requires a writer cutover from pre-cache-lock Jig runtimes: stop older Jig processes before mutation. Current runtimes serialize on the repository state lock, while a legacy writer already waiting on a pre-opened inode cannot safely follow an atomic replacement. Keep the newest recovery backup until the rewrite is verified, copy long-lived artifacts outside `.agent/.cache/`, and remove obsolete cache backups or archives; diagnostics report their separate disk usage.
 
-### Retired loop state
-
-The `jig loop` command family is retired across supported contract epochs. Existing `[loop]` configuration is accepted as inert data and preserved on update. For scheduler cutover, occurrence evidence locations, and recovery of work from retained Git worktrees, see [Retiring scheduled Jig tasks](codex-task-operations.md).
-
 ## Removed Work Commands
 
 `jig work` and its 13 subcommands (`goal`, `start`, `append`, `check`, `gates`,

@@ -438,5 +438,4 @@ The intentional friction is part of the UX. Trusting a local CA, exposing a prox
 - [Configuration Reference](./configuration.md)
 - [Public Contract](./public-contract.md)
 - [Action input declarations](./action-input-declarations.md)
-- [Retiring scheduled Jig tasks](./codex-task-operations.md)
 - [Repo Intent For Agents](./repo-intent.md)

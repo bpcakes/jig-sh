@@ -152,9 +152,6 @@ struct RepoConfig {
     /// Retired structured-work settings; only epochs through 8 may declare it.
     #[serde(default)]
     work: Option<WorkConfig>,
-    // Accepted for repositories that still keep their retired scheduler settings.
-    #[serde(default, rename = "loop")]
-    _legacy_loop: serde::de::IgnoredAny,
     #[serde(default)]
     execution: execution_config::ExecutionConfig,
     #[serde(default)]

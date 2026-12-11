@@ -376,7 +376,6 @@ for release notes.
 - [Public Contract](docs/public-contract.md): contract epochs, CLI, runs, and state
 - [Rust applications on Batter](docs/rust-applications.md): runtime ownership and operational limits
 - [Action input declarations](docs/action-input-declarations.md): input and source-state declarations
-- [Retiring scheduled tasks](docs/codex-task-operations.md): migrating an existing loop schedule
 - [Platform Support](docs/platform-support.md): supported hosts and feature limits
 - [`examples/`](examples/): visible `.jig.toml` answer files
 
