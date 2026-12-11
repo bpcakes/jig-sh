@@ -13,7 +13,6 @@ use LauncherScope::{CapabilityOnly, Repository};
 pub enum RootCommandCategory {
     GetStarted,
     Develop,
-    StructuredWork,
     ProjectData,
     LocalServices,
     AgentAutomation,
@@ -23,7 +22,6 @@ impl RootCommandCategory {
     pub const ALL: &[Self] = &[
         Self::GetStarted,
         Self::Develop,
-        Self::StructuredWork,
         Self::ProjectData,
         Self::LocalServices,
         Self::AgentAutomation,
@@ -33,7 +31,6 @@ impl RootCommandCategory {
         match self {
             Self::GetStarted => "get_started",
             Self::Develop => "develop",
-            Self::StructuredWork => "structured_work",
             Self::ProjectData => "project_data",
             Self::LocalServices => "local_services",
             Self::AgentAutomation => "agent_automation",
@@ -44,7 +41,6 @@ impl RootCommandCategory {
         match self {
             Self::GetStarted => "Get started",
             Self::Develop => "Develop",
-            Self::StructuredWork => "Workflows",
             Self::ProjectData => "Project data",
             Self::LocalServices => "Local services",
             Self::AgentAutomation => "Agent and automation",
@@ -150,7 +146,6 @@ root_commands! {
     FILE_BUDGET = FileBudget: "file-budget", Develop, 115, Repository;
     STATUS = Status: "status", Develop, 120, Repository;
 
-    LOOP = Loop: "loop", StructuredWork, 210, Repository;
 
     MIGRATION = Migration: "migration", ProjectData, 290, Repository;
     SQLX = Sqlx: "sqlx", ProjectData, 300, Repository;

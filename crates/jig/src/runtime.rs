@@ -102,7 +102,6 @@ pub(crate) fn dispatch_with_observer(
         RuntimeCommand::Dev(opts) => crate::dev_proxy::commands::dev(ctx, opts),
         RuntimeCommand::Proxy(command) => crate::dev_proxy::commands::proxy(ctx, command),
         RuntimeCommand::Agent(command) => agent::dispatch_with_observer(ctx, command, observer),
-        RuntimeCommand::Loop(command) => jig_loops::dispatch_with_observer(ctx, command, observer),
         RuntimeCommand::State(command) => dispatch_state(ctx, command, observer),
     }
 }

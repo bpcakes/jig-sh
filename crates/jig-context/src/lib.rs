@@ -39,7 +39,6 @@ pub use runtime::{
 
 pub use execution_config::ExecutionConfig;
 pub use inputs_policy::validate_inputs_policy;
-pub use loop_config::{LoopConfig, LoopWorkflowConfig, parse_five_field_cron};
 pub use migration::{MigrationBackend, RustMigrationLayout, native_migration_backend};
 pub use vault_config::is_valid_vault_scope_id;
 use vault_config::{VaultConfig, VaultScopeConfig};
@@ -153,8 +152,9 @@ struct RepoConfig {
     /// Retired structured-work settings; only epochs through 8 may declare it.
     #[serde(default)]
     work: Option<WorkConfig>,
+    // Accepted for repositories that still keep their retired scheduler settings.
     #[serde(default, rename = "loop")]
-    loop_config: LoopConfig,
+    _legacy_loop: serde::de::IgnoredAny,
     #[serde(default)]
     execution: execution_config::ExecutionConfig,
     #[serde(default)]
@@ -667,14 +667,6 @@ impl RepoContext {
             .unwrap_or_default()
     }
 
-    pub const fn loop_config(&self) -> &LoopConfig {
-        &self.config.loop_config
-    }
-
-    pub fn loop_workflows(&self) -> &[LoopWorkflowConfig] {
-        self.config.loop_config.workflows()
-    }
-
     pub fn codex_marketplaces(&self) -> &[CodexMarketplaceConfig] {
         &self.config.agent_tooling.codex.marketplaces
     }
@@ -719,7 +711,6 @@ use config_snapshot::{load_config, load_config_snapshot};
 mod defaults;
 mod execution_config;
 mod inputs_policy;
-mod loop_config;
 mod migration;
 mod optional;
 mod runtime;

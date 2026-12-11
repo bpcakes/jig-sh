@@ -18,7 +18,7 @@
 ## Invariants
 
 - Exceeding an output limit is an explicit failure that still reports the captured output; it is never partial success.
-- Internal Git and GitHub protocol commands use the fixed `EXECUTION_OUTPUT_CAPTURE_LIMIT`; configured commands use the repository's limits from `jig-context`.
+- Internal Git protocol commands use the fixed `EXECUTION_OUTPUT_CAPTURE_LIMIT`; configured commands use the repository's limits from `jig-context`.
 - Keep this crate independent from CLI, state, runtime dispatch, and vault secret handling.
 
 ## Common commands

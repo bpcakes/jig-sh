@@ -74,7 +74,7 @@ pub(super) fn contract_source_digest(
         vault: _,
         dev: _,
         work,
-        loop_config: _,
+        _legacy_loop: _,
         execution,
         agent_tooling: _,
     } = config;

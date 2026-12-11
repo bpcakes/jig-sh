@@ -434,8 +434,15 @@ fn update_preserves_project_runtime_tables_for_minimal_and_full_harnesses() {
             fs::create_dir_all(&repo).unwrap();
             run_adopt(footprint_adopt_opts(&repo, template.path(), minimal, false)).unwrap();
             add_project_runtime_tables(&repo);
+            let retained_loop_files = [
+                ".agent/runtime/loop/evidence/example.json",
+                ".agent/runtime/loop/worktrees/tasks/example-task/uncommitted.txt",
+                ".agent/.cache/loop/attempts.json",
+            ];
+            write_project_sentinels(&repo, &retained_loop_files);
 
             run_update(update_opts(&repo, template.path(), force)).unwrap();
+            assert_project_sentinels(&repo, &retained_loop_files);
 
             let config =
                 toml::from_str::<toml::Value>(&fs::read_to_string(repo.join(".jig.toml")).unwrap())

@@ -4,10 +4,13 @@
 
 ### Removed
 
+- Removed `jig loop`, including scheduled Codex tasks and PR repair. Before
+  upgrading a scheduler host, disable its dispatcher and inspect existing
+  occurrences and retained worktrees with the previous runtime. See
+  [Retiring scheduled Jig tasks](docs/codex-task-operations.md).
 - Removed the repository dashboard (`jig ui`, including `--json`) and aggregate
   `jig status` (including `--tui` and `--json`). Use `jig state summary` to
-  find recent run IDs, `jig status run RUN_ID --json` to inspect a failed
-  check, and `jig loop status` to inspect workflows.
+  find recent run IDs, `jig status run RUN_ID --json` to inspect a failed check.
 
 ## v0.9.4 - 2026-12-03
 

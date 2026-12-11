@@ -186,8 +186,6 @@ fn command_with_context(
         RootCommandId::Vault => vault_command(vault, jig),
         RootCommandId::Proxy => proxy_command(Some(ctx)),
         RootCommandId::Agent => agent_command(agent, jig),
-        // `loop` stays ready without custom workflows: `noop-status` is built
-        // in and remains available when every configured workflow is disabled.
         RootCommandId::Init
         | RootCommandId::Presets
         | RootCommandId::Adopt
@@ -198,7 +196,6 @@ fn command_with_context(
         | RootCommandId::Run
         | RootCommandId::FileBudget
         | RootCommandId::Status
-        | RootCommandId::Loop
         | RootCommandId::Codex
         | RootCommandId::Claude
         | RootCommandId::AgentMap
@@ -265,7 +262,6 @@ pub(super) fn info_without_context(context_error: &str, fallback: ContextFallbac
             | RootCommandId::Run
             | RootCommandId::FileBudget
             | RootCommandId::Status
-            | RootCommandId::Loop
             | RootCommandId::Migration
             | RootCommandId::Sqlx
             | RootCommandId::Agent

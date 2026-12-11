@@ -21,7 +21,6 @@ mod file_budget;
 mod home_picker;
 mod info;
 mod init_wizard;
-mod loops;
 mod migration;
 mod proxy;
 mod repository_run;
@@ -39,7 +38,6 @@ pub(crate) use codex::CodexCommand;
 pub(crate) use comparison::CliExactTreeProvenance;
 pub(crate) use file_budget::FileBudgetCommand;
 pub(crate) use info::InfoOpts;
-pub(crate) use loops::LoopCommand;
 pub(crate) use migration::{MigrationAddOpts, MigrationCommand};
 pub(crate) use proxy::{DevOpts, ProxyCommand};
 pub(crate) use sqlx::SqlxCommand;
@@ -240,14 +238,6 @@ pub(crate) enum CommandKind {
         subcommand
     )]
     Status(status::StatusCommand),
-    /// Run and inspect automated orchestration workflows.
-    #[command(
-        name = root_commands::LOOP.name,
-        display_order = root_commands::LOOP.display_order,
-        subcommand,
-        after_help = loops::LOOP_AFTER_HELP
-    )]
-    Loop(LoopCommand),
     /// Create migrations in the configured backend format.
     #[command(
         name = root_commands::MIGRATION.name,

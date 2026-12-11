@@ -39,7 +39,6 @@
 - Propagate a child status or an already-reported failure: return `CliExit` from `src/exit.rs`. `src/cli/structured_error.rs` owns only the `--json` error protocol; do not add per-command marker error types there.
 - Change manifest-tool behavior around command execution: `src/runtime.rs`.
 - Change run history, state maintenance, or `jig state summary`: [jig-state](../jig-state/AGENTS.md); `src/cli/state.rs` is the CLI adapter.
-- Change loop scheduling, occurrences and their evidence, `jig loop show`, Codex task workers, or the PR manager: [jig-loops](../jig-loops/AGENTS.md); `src/cli/loops.rs` is the CLI adapter.
 - Change Vault TUI navigation, forms, or rendering: `crates/jig-vault-tui/`; keep scope, environment capture, external tools, and core calls in `src/runtime/vault/tui.rs`.
 - Change bounded owned-process execution or process-tree cleanup: [jig-owned-process](../jig-owned-process/AGENTS.md).
 - Change init/adopt/update behavior, templates, or the embedded template snapshots: [jig-bootstrap](../jig-bootstrap/AGENTS.md); `src/cli/bootstrap_run.rs` and the init wizard in `src/cli/` are the CLI adapters.
