@@ -292,11 +292,11 @@ fn launcher_handoff_root_is_authoritative_over_cwd_and_environment() {
 }
 
 #[test]
-fn json_mode_classifies_output_mode_conflicts_as_usage_errors() {
+fn removed_dashboard_commands_report_json_usage_errors() {
     for args in [
-        vec!["--json", "status", "--tui"],
+        vec!["--json", "status"],
         vec!["status", "--tui", "--json"],
-        vec!["--json", "ui", "--refresh-seconds", "5"],
+        vec!["--json", "ui"],
         vec!["ui", "--refresh-seconds", "5", "--json"],
     ] {
         let output = jig().args(args).output().unwrap();
@@ -348,6 +348,46 @@ fn foreground_run_json_failure_and_human_explain_use_run_output() {
     assert_eq!(output["run"]["targets"][0]["exit_code"], 7);
     assert!(output["run"]["targets"][0]["receipt_id"].is_null());
     assert!(!repo.path().join(".agent/state/receipts.jsonl").exists());
+}
+
+#[test]
+fn status_run_inspects_a_failed_check() {
+    let repo = tempdir().unwrap();
+    write_v6_failing_test_repo(repo.path());
+    let check = jig()
+        .current_dir(repo.path())
+        .args(["check", "api:test", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(check.status.code(), Some(1));
+    let check: Value = serde_json::from_slice(&check.stdout).unwrap();
+    let run_id = check["run"]["run_id"].as_str().unwrap();
+
+    let status = jig()
+        .current_dir(repo.path())
+        .args(["status", "run", run_id, "--json"])
+        .output()
+        .unwrap();
+    assert!(status.status.success(), "{status:?}");
+    let status: Value = serde_json::from_slice(&status.stdout).unwrap();
+    assert_eq!(status["command"], "status run");
+    assert_eq!(status["result"], check["run"]);
+    assert_eq!(
+        status["result"]["targets"][0]["output_tail"]["stderr"],
+        "tests failed\n"
+    );
+
+    let human = jig()
+        .current_dir(repo.path())
+        .args(["status", "run", run_id])
+        .output()
+        .unwrap();
+    assert!(human.status.success(), "{human:?}");
+    assert!(
+        String::from_utf8(human.stdout)
+            .unwrap()
+            .contains(&format!("Run {run_id}: completed/failure"))
+    );
 }
 
 #[test]

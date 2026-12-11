@@ -20,10 +20,6 @@ pub(crate) use check::{
     AgentMapCommand, AgentMapRequest, CheckCommand, MigrationImmutabilityRequest, NamedCheck,
     RepositoryCheckRequest, SqlxTodoRequest,
 };
-pub(crate) use jig_loops::{
-    LoopAcknowledgeOccurrenceRequest, LoopClearAttemptRequest, LoopCommand, LoopDispatchRequest,
-    LoopRunRequest, LoopShowRequest, LoopStatusRequest, LoopTickRequest,
-};
 pub(crate) use migration::MigrationAddRequest;
 pub(crate) use proxy::{
     DevCommand, DevRecoverRequest, DevRequest, DevStatusRequest, DevStopRequest, ProxyAliasRequest,
@@ -61,7 +57,6 @@ pub(crate) enum RuntimeCommand {
     #[cfg_attr(not(feature = "dev-proxy"), allow(dead_code))]
     Proxy(ProxyCommand),
     Agent(AgentCommand),
-    Loop(LoopCommand),
     State(StateCommand),
 }
 
@@ -91,15 +86,6 @@ impl RuntimeCommand {
                 | CheckCommand::AgentGuides
                 | CheckCommand::MigrationImmutability(_)
                 | CheckCommand::SqlxUncheckedNonTest => Native,
-            },
-            Self::Loop(command) => match command {
-                LoopCommand::Tick(_)
-                | LoopCommand::Dispatch(_)
-                | LoopCommand::Status(_)
-                | LoopCommand::Show(_)
-                | LoopCommand::Run(_)
-                | LoopCommand::ClearAttempt(_)
-                | LoopCommand::AcknowledgeOccurrence(_) => Cooperative,
             },
             Self::State(command) => match command {
                 StateCommand::Summary => Cooperative,
@@ -144,16 +130,6 @@ mod tests {
     fn command_backed_and_cancellable_scans_use_cooperative_signals() {
         let cooperative_commands = [
             RuntimeCommand::Check(CheckCommand::Named(NamedCheck::TEST)),
-            RuntimeCommand::Loop(LoopCommand::Status(LoopStatusRequest { workflow: None })),
-            RuntimeCommand::Loop(LoopCommand::ClearAttempt(LoopClearAttemptRequest {
-                workflow: "ExampleProject".into(),
-                item: "pr-17".into(),
-            })),
-            RuntimeCommand::Loop(LoopCommand::AcknowledgeOccurrence(
-                LoopAcknowledgeOccurrenceRequest {
-                    occurrence: "ExampleProject@100".into(),
-                },
-            )),
             RuntimeCommand::State(StateCommand::Summary),
         ];
 

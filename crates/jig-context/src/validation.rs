@@ -278,7 +278,7 @@ pub(super) fn validate_config(config: &RepoConfig) -> Result<()> {
     if let Some(work) = &config.work {
         work.validate()?;
     }
-    config.loop_config.validate()
+    Ok(())
 }
 
 pub(super) fn default_schema_docs_dir() -> String {

@@ -14,7 +14,7 @@ use jig_commands::root_commands;
 
 use crate::cli::output::print_json;
 use crate::cli::structured_error::json_error_payload;
-use crate::cli::{Cli, CommandKind, bootstrap_hints, check};
+use crate::cli::{Cli, bootstrap_hints, check};
 
 pub(in crate::cli) fn parse_cli() -> Cli {
     let args = normalize_args(std::env::args_os().collect());
@@ -22,12 +22,7 @@ pub(in crate::cli) fn parse_cli() -> Cli {
     let report_json_errors = args_request_json(command_args());
 
     match Cli::try_parse_from(&args) {
-        Ok(cli) => {
-            if let Some(error) = post_parse_usage_error(&cli) {
-                exit_with_cli_error(error, &args, report_json_errors);
-            }
-            cli
-        }
+        Ok(cli) => cli,
         Err(error) => {
             if let Some(hint) = super::workflow_recovery::hint(&args, &error) {
                 let message = format!("{}\n{hint}", augmented_cli_error_message(&error, &args));
@@ -79,17 +74,6 @@ pub(in crate::cli) fn root_subcommand_index(args: &[OsString]) -> Option<usize> 
         }
     }
     None
-}
-
-/// Rules Clap cannot express because they involve the global `--json` flag.
-/// Each command states its own conflicts.
-pub(in crate::cli) fn post_parse_usage_error(cli: &Cli) -> Option<clap::Error> {
-    let message = match &cli.command {
-        CommandKind::Status(opts) => opts.usage_conflict(cli.json),
-        CommandKind::Ui(opts) => opts.usage_conflict(cli.json),
-        _ => None,
-    }?;
-    Some(clap::Error::raw(ErrorKind::ArgumentConflict, message))
 }
 
 pub(in crate::cli) fn exit_with_cli_error(

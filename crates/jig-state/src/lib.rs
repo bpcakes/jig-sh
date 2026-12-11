@@ -19,8 +19,6 @@ use jsonl::append_jsonl;
 #[cfg(test)]
 use jsonl::read_jsonl;
 pub use jsonl::{JsonlRecordTooLarge, RawJsonlRecord, scan_dashboard_jsonl_raw};
-#[cfg(any(test, feature = "test-support"))]
-pub use jsonl::{dashboard_scan_count, reset_dashboard_scan_counts};
 pub use runs::{CompletedTargetEvent, RunHistoryEvent, run_history_event};
 pub use runs::{
     DurableRun, RunEventCursor, block_nonterminal_run, complete_run, mark_run_running,

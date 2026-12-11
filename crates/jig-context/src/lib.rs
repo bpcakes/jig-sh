@@ -39,7 +39,6 @@ pub use runtime::{
 
 pub use execution_config::ExecutionConfig;
 pub use inputs_policy::validate_inputs_policy;
-pub use loop_config::{LoopConfig, LoopWorkflowConfig, parse_five_field_cron};
 pub use migration::{MigrationBackend, RustMigrationLayout, native_migration_backend};
 pub use vault_config::is_valid_vault_scope_id;
 use vault_config::{VaultConfig, VaultScopeConfig};
@@ -153,8 +152,6 @@ struct RepoConfig {
     /// Retired structured-work settings; only epochs through 8 may declare it.
     #[serde(default)]
     work: Option<WorkConfig>,
-    #[serde(default, rename = "loop")]
-    loop_config: LoopConfig,
     #[serde(default)]
     execution: execution_config::ExecutionConfig,
     #[serde(default)]
@@ -363,7 +360,6 @@ pub struct RepoContext {
     config: RepoConfig,
     manifest: ContractManifest,
     contract_digest: String,
-    configuration_content_digests: [String; 2],
 }
 
 mod loading;
@@ -407,10 +403,6 @@ impl RepoContext {
 
     pub fn contract_digest(&self) -> &str {
         &self.contract_digest
-    }
-
-    pub fn configuration_content_digests(&self) -> &[String; 2] {
-        &self.configuration_content_digests
     }
 
     pub fn root(&self) -> &Path {
@@ -667,14 +659,6 @@ impl RepoContext {
             .unwrap_or_default()
     }
 
-    pub const fn loop_config(&self) -> &LoopConfig {
-        &self.config.loop_config
-    }
-
-    pub fn loop_workflows(&self) -> &[LoopWorkflowConfig] {
-        self.config.loop_config.workflows()
-    }
-
     pub fn codex_marketplaces(&self) -> &[CodexMarketplaceConfig] {
         &self.config.agent_tooling.codex.marketplaces
     }
@@ -715,11 +699,10 @@ pub const INSTALLER_CACHE_LAYOUT_MARKER: &str =
 mod config_snapshot;
 #[cfg(test)]
 mod contract_tests;
-use config_snapshot::{load_config, load_config_snapshot};
+use config_snapshot::load_config;
 mod defaults;
 mod execution_config;
 mod inputs_policy;
-mod loop_config;
 mod migration;
 mod optional;
 mod runtime;

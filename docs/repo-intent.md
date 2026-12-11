@@ -10,7 +10,7 @@ The core idea is to turn a repository into an operating environment for coding a
 
 - repo-wide and crate-level agent guidance
 - a typed `scripts/jig` CLI for repo-local commands
-- append-only run history under `.agent/` and per-occurrence loop evidence under Git metadata
+- append-only run history under `.agent/`
 - native agent tooling checks for client-side Jig skills
 - policy scripts and CI workflows that keep the generated contract honest
 
@@ -36,7 +36,7 @@ The runtime is implemented in `crates/jig`. Its main responsibilities are:
 
 - bootstrap flows: `jig init`, `jig adopt`, and `jig update`
 - command-backed tool execution
-- append-only run history and loop occurrence evidence
+- append-only run history
 - agent tooling doctor/bootstrap commands for Codex-side Jig skills
 - repository source identity for run input digests
 
@@ -96,15 +96,11 @@ human-authored waiver.
 
 `crates/jig-contract` owns dependency-downward DTOs and identifiers shared across Jig crates. It does not load repositories or own runtime aggregation policy.
 
-`crates/jig/src/status.rs` owns read-only aggregation of local Git, lease, and attempt state.
-
-`crates/jig-ui` owns the unified interactive terminal application used by both `scripts/jig ui` and `scripts/jig status --tui`. Its typed `DashboardSource` boundary carries local recorder and status snapshots without exposing `RepoContext`, state storage, or runtime policy. The CLI adapter in `crates/jig/src/ui.rs` and `crates/jig/src/ui/source/` owns repository collection and status aggregation. The TUI is read-only: it does not write state, fetch remotes, run actions, or launch agents.
+`jig status run RUN_ID` reads an individual run through `jig-state`.
 
 `crates/jig-tui` owns terminal-safe display text plus the raw-mode, alternate-screen, cursor-restoration, actionable-key, and cooperative-worker foundations shared by terminal interfaces. `crates/jig-agents-tui` builds the searchable Claude and Codex home picker on that base behind an `InspectionSource` trait. The adapter in `crates/jig/src/cli/codex/run.rs` supplies exact discovered paths and streams normalized account and usage updates from the runtime's bounded app-server inspection pool; the presentation crate does not read authentication files or launch Codex itself.
 
 `crates/jig-dev-proxy` implements the Jig local development proxy used by `scripts/jig dev` and `scripts/jig proxy ...`. It is split from `crates/jig` so route storage, HTTP/HTTPS forwarding, certificates, service files, LAN mode, workspace discovery, and process supervision remain testable without depending on the broader CLI, state, or template runtime.
-
-The canonical `scripts/jig ui` entrypoint starts on Timeline, while `scripts/jig status --tui` starts the same application on Status. Both use one local refresh domain that publishes repository status and recorder state as one epoch. One-shot `jig ui --json` uses bounded recorder schema 4, built from run history, without starting the terminal application. The retired browser transport has no replacement server or HTTP compatibility layer.
 
 `crates/jig` enables the `dev-proxy` Cargo feature by default so normal installs include the local proxy. Minimal consumers that only need the contract and check runtime can build `jig-sh` with `--no-default-features` to omit the proxy dependency tree.
 
@@ -114,11 +110,6 @@ The canonical `scripts/jig ui` entrypoint starts on Timeline, while `scripts/jig
 Repositories from earlier runtimes may also keep `receipts.jsonl`,
 `sessions.jsonl`, `plans.jsonl`, and `decisions.jsonl`. Jig no longer writes or
 reads them; `state diagnose` still reports their size and integrity.
-
-Loop occurrences record one evidence document each under
-`<git-dir>/jig/loop/evidence/`, beside the protected schedule ledger and outside
-the checkout; `jig loop show` reports it. That evidence follows the occurrence
-history's retention rather than being append-only.
 
 Normal writes append to these streams. Explicit maintenance uses streaming,
 validated whole-file rewrites: state archiving writes completed run-event groups
@@ -172,7 +163,6 @@ For runtime changes, read `crates/jig/AGENTS.md` and use its entrypoint map:
 - CLI shape: `crates/jig/src/cli.rs`
 - command and legacy make dispatch: `crates/jig/src/runtime.rs`
 - run history and state maintenance: `crates/jig-state/`
-- loops, occurrence evidence, and `loop show`: `crates/jig-loops/`
 - bootstrap and template rendering: `crates/jig-bootstrap/`
 - generated outputs: `templates/project/`
 

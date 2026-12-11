@@ -131,9 +131,6 @@ pub(super) fn reconcile_runtime_config(
         preferred_rendered_commands,
     )?;
     reconcile_legacy_check_policy(existing_table, rendered_table, &staged_context)?;
-    if let Some(existing_loop) = existing_table.get("loop") {
-        rendered_table.insert("loop".into(), existing_loop.clone());
-    }
     if rendered == original_rendered {
         return Ok(());
     }

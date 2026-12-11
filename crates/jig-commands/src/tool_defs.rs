@@ -34,13 +34,6 @@ pub mod cli_command {
     pub const DEV_STATUS: &str = "status";
     pub const DEV_RECOVER: &str = "recover";
     pub const DEV_STOP: &str = "stop";
-    pub const LOOP_ACKNOWLEDGE_OCCURRENCE: &str = "acknowledge-occurrence";
-    pub const LOOP_CLEAR_ATTEMPT: &str = "clear-attempt";
-    pub const LOOP_DISPATCH: &str = "dispatch";
-    pub const LOOP_RUN: &str = "run";
-    pub const LOOP_SHOW: &str = "show";
-    pub const LOOP_STATUS: &str = "status";
-    pub const LOOP_TICK: &str = "tick";
     pub const MIGRATION_ADD_NESTED: &str = "add";
     pub const PROXY_ALIAS: &str = "alias";
     pub const PROXY_CERT: &str = "cert";
