@@ -103,7 +103,10 @@ fn owned_child_refuses_exec_after_parent_loss_before_signal_setup() {
                 .recv_timeout(remaining)
                 .map_err(|error| error.to_string())?
                 .map_err(|error| error.to_string())?;
-            if line == message {
+            // With one test thread, libtest prints `test NAME ... ` without a
+            // newline before running the helper, so the child's message can
+            // share that line.
+            if line.ends_with(message) {
                 return Ok(());
             }
         }

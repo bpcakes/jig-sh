@@ -77,6 +77,9 @@ fn set_nonblocking_with(
 /// arrive, so the child refuses to exec. Linux ties the signal to the thread
 /// that spawned the child, so that thread must outlive the child; owned-process
 /// runners wait on the spawning thread. Only the direct child is covered.
+/// A caller whose own `pre_exec` callback execs the program must call this
+/// before that exec, because later callbacks, including the owned runner's,
+/// never run in the replaced child.
 /// Linux clears this protection on exec of set-user-ID, set-group-ID, or
 /// file-capability binaries, and on changes to effective or filesystem user
 /// or group IDs.
