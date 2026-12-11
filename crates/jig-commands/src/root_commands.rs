@@ -156,6 +156,7 @@ root_commands! {
     AGENT = Agent: "agent", AgentAutomation, 510, Repository;
     CODEX = Codex: "codex", AgentAutomation, 515, CapabilityOnly;
     CLAUDE = Claude: "claude", AgentAutomation, 517, CapabilityOnly;
+    AGY = Agy: "agy", AgentAutomation, 518, CapabilityOnly;
     AGENT_MAP = AgentMap: "agent-map", AgentAutomation, 520, Repository;
     STATE = State: "state", AgentAutomation, 530, Repository;
 }

@@ -196,6 +196,7 @@ fn command_with_context(
         | RootCommandId::Run
         | RootCommandId::FileBudget
         | RootCommandId::Status
+        | RootCommandId::Agy
         | RootCommandId::Codex
         | RootCommandId::Claude
         | RootCommandId::AgentMap
@@ -247,6 +248,7 @@ pub(super) fn info_without_context(context_error: &str, fallback: ContextFallbac
             | RootCommandId::Presets
             | RootCommandId::Adopt
             | RootCommandId::Doctor
+            | RootCommandId::Agy
             | RootCommandId::Codex
             | RootCommandId::Claude => ready_command(command),
             RootCommandId::Info => info_without_context_command(repo_context_next_step),

@@ -76,6 +76,11 @@ pub(in crate::cli) fn format_window(window: &serde_json::Value) -> Option<String
     )
     .map(remaining_percent)
     .map(|remaining| format!("{} left", format_percent(remaining)))
+    .or_else(|| {
+        window["remaining_amount"]
+            .as_i64()
+            .map(|count| format!("{count} left"))
+    })
     .unwrap_or_else(|| "remaining unavailable".into());
     let duration = object
         .get("duration_minutes")

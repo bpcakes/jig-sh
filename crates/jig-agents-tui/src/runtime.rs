@@ -138,7 +138,7 @@ fn finish_run(
     let draw_result = terminal
         .draw(|frame| render::draw(frame, app))
         .context("failed to draw the home picker exit state");
-    worker.cancel_and_join();
+    worker.cancel_and_finish()?;
     draw_result?;
     Ok(selected)
 }
@@ -157,7 +157,7 @@ fn prepare_for_input(
         *dirty = true;
     }
     if let Some(result) = finished {
-        app.finish_inspection(result.err());
+        app.finish_inspection(result?);
         *dirty = true;
     }
 
@@ -323,6 +323,7 @@ pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> Action {
 struct InspectionWorker {
     updates: Receiver<HomeUpdate>,
     worker: Option<CooperativeWorker<Result<(), String>>>,
+    error_blocks_handoff: bool,
 }
 
 impl InspectionWorker {
@@ -331,6 +332,7 @@ impl InspectionWorker {
         Self {
             updates,
             worker: None,
+            error_blocks_handoff: false,
         }
     }
 
@@ -339,6 +341,7 @@ impl InspectionWorker {
         external_cancellation: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<Self> {
         let (sender, updates) = mpsc::channel();
+        let error_blocks_handoff = source.error_blocks_handoff();
         let worker = CooperativeWorker::spawn("jig-agent-inspection", move |cancelled| {
             let is_cancelled = || cancelled.is_cancelled() || external_cancellation();
             let mut emit = |update| {
@@ -351,6 +354,7 @@ impl InspectionWorker {
         Ok(Self {
             updates,
             worker: Some(worker),
+            error_blocks_handoff,
         })
     }
 
@@ -358,128 +362,26 @@ impl InspectionWorker {
         self.updates.try_recv().ok()
     }
 
-    fn try_finish(&mut self) -> Option<Result<(), String>> {
-        let result = self
-            .worker
-            .as_mut()?
-            .try_finish()
-            .map(|result| result.and_then(|value| value));
-        if result.is_some() {
-            self.worker = None;
-        }
-        result
+    fn try_finish(&mut self) -> Option<Result<Option<String>>> {
+        let result = self.worker.as_mut()?.try_finish()?;
+        self.worker = None;
+        Some(self.completion(result))
     }
 
-    fn cancel_and_join(&mut self) {
-        if let Some(mut worker) = self.worker.take() {
-            worker.cancel_and_join();
+    fn cancel_and_finish(&mut self) -> Result<()> {
+        if let Some(result) = self.worker.take().and_then(|mut w| w.cancel_and_finish()) {
+            self.completion(result)?;
         }
+        Ok(())
     }
-}
 
-impl Drop for InspectionWorker {
-    fn drop(&mut self) {
-        self.cancel_and_join();
+    fn completion(&self, joined: Result<Result<(), String>, String>) -> Result<Option<String>> {
+        match joined.and_then(|inspection| inspection) {
+            Err(error) if self.error_blocks_handoff => Err(anyhow::Error::msg(error)),
+            other => Ok(other.err()),
+        }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::Home;
-    use serde_json::json;
-    use std::path::PathBuf;
-
-    use super::*;
-
-    #[test]
-    fn inspection_update_is_drawn_before_a_queued_enter_can_select_it() {
-        let homes = vec![Home {
-            path: PathBuf::from("/tmp/.codex-work"),
-            name: "codex-work".into(),
-            current: true,
-        }];
-        let mut app = App::codex(homes, Vec::new());
-        for character in "person@example.com".chars() {
-            app.push_filter(character);
-        }
-        assert_eq!(app.selected_path(), None);
-
-        let (sender, updates) = mpsc::channel();
-        sender
-            .send(HomeUpdate {
-                index: 0,
-                details: json!({
-                    "account": {
-                        "type": "chatgpt",
-                        "email": "person@example.com",
-                        "plan_type": "pro"
-                    },
-                    "status": "authenticated",
-                    "rate_limits": [],
-                    "inspection_error": null,
-                    "usage_error": null
-                }),
-            })
-            .unwrap();
-        let mut worker = InspectionWorker {
-            updates,
-            worker: None,
-        };
-        let mut dirty = false;
-        let now = Instant::now();
-        let mut next_redraw = now + Duration::from_secs(1);
-        let mut rendered_selection = None;
-
-        prepare_for_input(
-            &mut app,
-            &mut worker,
-            &mut dirty,
-            &mut next_redraw,
-            now,
-            |app| {
-                rendered_selection = app.selected_path();
-                Ok(())
-            },
-        )
-        .unwrap();
-
-        assert_eq!(rendered_selection, Some(PathBuf::from("/tmp/.codex-work")));
-        assert!(!dirty);
-        assert_eq!(
-            handle_key(&mut app, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
-            Action::Select
-        );
-        assert_eq!(app.selected_path(), rendered_selection);
-    }
-
-    #[test]
-    fn completed_inspection_still_redraws_when_the_refresh_deadline_arrives() {
-        let mut app = App::codex(Vec::new(), Vec::new());
-        app.finish_inspection(None);
-        let (_sender, updates) = mpsc::channel();
-        let mut worker = InspectionWorker {
-            updates,
-            worker: None,
-        };
-        let mut dirty = false;
-        let now = Instant::now();
-        let mut next_redraw = now;
-        let mut draws = 0;
-
-        prepare_for_input(
-            &mut app,
-            &mut worker,
-            &mut dirty,
-            &mut next_redraw,
-            now,
-            |_| {
-                draws += 1;
-                Ok(())
-            },
-        )
-        .unwrap();
-
-        assert_eq!(draws, 1);
-        assert!(next_redraw > now);
-    }
-}
+mod tests;

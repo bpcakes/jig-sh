@@ -54,6 +54,19 @@ fn subscription_windows_are_ordered_by_duration_and_named_by_role() {
 }
 
 #[test]
+fn count_only_quota_is_a_sample_with_no_percentage_projection() {
+    let window =
+        RateLimitWindow::from_value(&json!({"remaining_amount":42, "duration_minutes":300}))
+            .unwrap();
+    assert!(window.has_usage_sample());
+    assert_eq!(window.usage_detail(), "42 left · 5h window");
+    assert!(matches!(
+        window.projection_at(100),
+        WindowProjection::Unavailable
+    ));
+}
+
+#[test]
 fn invalid_usage_stays_unknown_and_tui_keeps_reset_status() {
     for used_percent in [
         None,
@@ -64,6 +77,7 @@ fn invalid_usage_stays_unknown_and_tui_keeps_reset_status() {
     ] {
         let window = RateLimitWindow {
             used_percent,
+            remaining_amount: None,
             duration_minutes: Some(0),
             resets_at: Some(0),
             not_started: false,
@@ -78,6 +92,7 @@ fn invalid_usage_stays_unknown_and_tui_keeps_reset_status() {
     }
     let window = RateLimitWindow {
         used_percent: Some(125.0),
+        remaining_amount: None,
         duration_minutes: None,
         resets_at: None,
         not_started: false,

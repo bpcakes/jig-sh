@@ -37,6 +37,7 @@ struct HomeLine {
 struct WindowLine {
     label: String,
     gauge: crate::model::Gauge,
+    count_label: Option<String>,
     stale: bool,
     outcome: (String, Style),
 }
@@ -63,6 +64,11 @@ impl HomeLine {
                         WindowLine {
                             label: short_role(window.role),
                             gauge: window.gauge,
+                            count_label: window
+                                .window
+                                .remaining_amount
+                                .filter(|_| window.gauge.used.is_none())
+                                .map(|amount| format!("{amount} left")),
                             stale: window.assessment.quota_is_stale(),
                             outcome: (
                                 stale_snapshot_label(projection.outcome_label(), stale),
@@ -365,8 +371,9 @@ fn compact_rows(
             let busiest = home.windows.iter().max_by(|a, b| {
                 a.gauge
                     .used
-                    .unwrap_or(0.0)
-                    .total_cmp(&b.gauge.used.unwrap_or(0.0))
+                    .unwrap_or(-1.0)
+                    .total_cmp(&b.gauge.used.unwrap_or(-1.0))
+                    .then_with(|| a.count_label.is_some().cmp(&b.count_label.is_some()))
             });
             let label_width = label_width(homes);
             let outcome_width = home.outcome.0.width();
@@ -378,6 +385,15 @@ fn compact_rows(
                     second.extend(window_spans(view, home, window, label_width, meter_width));
                     second.push(Span::raw(" ".repeat(GAP)));
                     second.push(Span::styled(home.outcome.0.clone(), home.outcome.1));
+                }
+                Some(window) if let Some(count) = &window.count_label => {
+                    second.push(Span::styled(
+                        truncate(
+                            &format!("{} {count}  {}", window.label, home.outcome.0),
+                            text_width,
+                        ),
+                        home.text_style(view),
+                    ));
                 }
                 _ => second.push(Span::styled(
                     truncate(&home.outcome.0, text_width),
@@ -444,6 +460,14 @@ fn window_spans(
         pad(&window.label, label_width + 1),
         home.secondary_style(view),
     )];
+    if let Some(count) = &window.count_label {
+        let width = meter_width + 1 + 4;
+        spans.push(Span::styled(
+            pad(&truncate(count, width), width),
+            home.text_style(view),
+        ));
+        return spans;
+    }
     spans.extend(meter(
         view.theme,
         window.gauge,

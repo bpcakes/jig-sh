@@ -10,6 +10,7 @@ use runtime_dispatch::RuntimeDispatch;
 
 mod agent;
 mod agent_run;
+mod agy;
 mod bootstrap_hints;
 mod bootstrap_run;
 mod check;
@@ -300,6 +301,9 @@ pub(crate) enum CommandKind {
     /// Inspect Claude configuration homes, launch Claude Code, or resume a session from its owning home.
     #[command(name = root_commands::CLAUDE.name, display_order = root_commands::CLAUDE.display_order, subcommand, after_help = claude::AFTER_HELP)]
     Claude(ClaudeCommand),
+    /// Inspect Antigravity homes, launch agy, or resume a conversation.
+    #[command(name = root_commands::AGY.name, display_order = root_commands::AGY.display_order, subcommand)]
+    Agy(agy::AgyCommand),
     /// Generate the repository agent guide map.
     #[command(
         name = root_commands::AGENT_MAP.name,

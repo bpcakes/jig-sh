@@ -95,6 +95,13 @@ pub(super) fn finish<P: AgentProvider>(
     if dry_run {
         return emit(json, output, &prepared.report);
     }
+    if let Some(check) = prepared.launch_check {
+        crate::signal_supervision::supervise(
+            "Agent executable check could not start signal supervision",
+            "Agent executable check could not retire safely",
+            |cancelled| check(prepared.command.get_program(), &cancelled),
+        )?;
+    }
     crate::agent_launch::launch(&mut prepared.command, P::METADATA.name, || {
         prepared.error_context
     })
@@ -109,6 +116,8 @@ fn select<P: AgentProvider>(provider: &P) -> Result<Option<P::Home>> {
             P::METADATA.command
         ),
     )?;
+    // Discovery is synchronous and owns no children. Keep normal signal delivery
+    // during the scan, then supervise the picker and its inspection worker.
     select_with(provider, |entries, source, warnings| {
         super::home_picker::supervise(|cancelled| {
             jig_agents_tui::select_provider_with_cancellation(
@@ -173,6 +182,10 @@ struct PickerInspection {
 }
 
 impl InspectionSource for PickerInspection {
+    fn error_blocks_handoff(&self) -> bool {
+        self.source.error_blocks_handoff()
+    }
+
     fn inspect(
         &self,
         emit: &mut dyn FnMut(HomeUpdate) -> Result<(), String>,

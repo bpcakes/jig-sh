@@ -91,6 +91,7 @@ impl AgentProvider for Claude {
             command.env(super::CONFIG_DIR_ENV, &home.path);
         }
         Ok(PreparedLaunch {
+            launch_check: None,
             command,
             report: super::dry_run_report(home, args),
             error_context: "Failed to launch Claude; install claude or set JIG_CLAUDE_BIN".into(),

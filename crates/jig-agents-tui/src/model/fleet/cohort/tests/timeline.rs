@@ -517,6 +517,7 @@ fn nonfinite_usage_never_becomes_a_quota_or_a_pace() {
     for used_percent in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         let window = RateLimitWindow {
             used_percent: Some(used_percent),
+            remaining_amount: None,
             duration_minutes: Some(WEEKLY),
             resets_at: Some(i64::try_from(ORIGIN + 60).unwrap()),
             not_started: false,

@@ -113,8 +113,14 @@ where
     execute_homes_parallel(
         homes,
         max_parallel,
-        |_| cancelled().then_some(ThreadHomeProbe::Failed(ResumeProbeFailure::Cancelled)),
-        probe,
+        || false,
+        |home| {
+            if cancelled() {
+                ThreadHomeProbe::Failed(ResumeProbeFailure::Cancelled)
+            } else {
+                probe(home)
+            }
+        },
         |_, _| {
             completed += 1;
             progress(completed, total);

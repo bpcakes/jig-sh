@@ -37,6 +37,7 @@ impl CommandKind {
             | Self::Proxy(_)
             | Self::Agent(_)
             | Self::Codex(_)
+            | Self::Agy(_)
             | Self::Claude(_)
             | Self::AgentMap(_)
             | Self::State(_) => false,
@@ -80,6 +81,7 @@ mod tests {
         &["doctor"],
         &["bootstrap"],
         &["setup"],
+        &["agy", "launch", "work"],
         &["claude", "launch", "work"],
         &["claude", "resume", "2f4c6e8a-1b3d-4f5a-8c7e-9d0b1a2c3e4f"],
         &["update", "."],

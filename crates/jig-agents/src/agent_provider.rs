@@ -51,6 +51,12 @@ pub enum InspectionMode {
 /// Emits normalized, secret-free reports keyed by original discovery index.
 /// Implementations must observe cancellation and retire their children before returning.
 pub trait HomeInspection: Send + Sync {
+    /// True if an error returned by the worker prevents safe handoff. Providers
+    /// with this contract report ordinary unavailable quota in per-home updates.
+    fn error_blocks_handoff(&self) -> bool {
+        false
+    }
+
     fn inspect(
         &self,
         emit: &mut dyn FnMut(usize, Value) -> Result<(), String>,
@@ -62,7 +68,12 @@ pub struct PreparedLaunch {
     pub command: Command,
     pub report: Value,
     pub error_context: String,
+    pub launch_check: Option<LaunchCheck>,
 }
+
+/// A provider may verify the installed executable immediately before a real
+/// handoff. The CLI supervises the probe and never runs it for a preview.
+pub type LaunchCheck = Box<dyn FnOnce(&std::ffi::OsStr, &(dyn Fn() -> bool + Sync)) -> Result<()>>;
 
 pub trait AgentProvider {
     type Home;
@@ -70,6 +81,13 @@ pub trait AgentProvider {
 
     fn resolve(&self, input: &Path) -> Result<Self::Home>;
     fn discover(&self, mode: InspectionMode) -> Result<Discovery<Self::Home>>;
+    fn discover_with_cancellation(
+        &self,
+        mode: InspectionMode,
+        _cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<Discovery<Self::Home>> {
+        self.discover(mode)
+    }
     /// Recheck a choice after the interactive wait, retaining provider-specific modes.
     fn revalidate(&self, home: &Self::Home) -> Result<Self::Home>;
     /// Prepare exact argv/environment and a display-only report without spawning or reading auth.

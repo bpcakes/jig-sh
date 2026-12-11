@@ -69,6 +69,7 @@ fn run_command(cli: Cli) -> Result<()> {
         }
         CommandKind::Vault(command) => run_vault_command(command, json_output),
         CommandKind::Agent(command) => dispatch_runtime(command.into_dispatch(), json_output),
+        CommandKind::Agy(command) => super::agy::run(command, json_output),
         CommandKind::Claude(command) => {
             super::claude::run::run_claude_command(command, json_output)
         }

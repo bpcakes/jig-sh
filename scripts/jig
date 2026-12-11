@@ -4,7 +4,7 @@ set -eu
 # jig-runtime-repository-scope:v1
 # jig-release-runtime-pin:v1
 # jig-check-subcommands:fmt,lint,clippy,test,test-locked,typescript-lint,typescript-typecheck,typescript-build,typescript-coverage,sqlx,sqlc,schema,contract,agent-map,agent-guides,migration-immutability,sqlx-unchecked-non-test
-# jig-capability-only-subcommands:adopt,claude,codex,doctor,init,presets,update
+# jig-capability-only-subcommands:adopt,agy,claude,codex,doctor,init,presets,update
 # jig-repository-scope-subcommands:agent,agent-map,bootstrap,check,dev,file-budget,generate-sqlx-unchecked-queries-todo,info,migration,migration-add,proxy,run,schema-dump,setup,sqlx,state,status,vault
 # jig-global-flags:--json
 
@@ -201,7 +201,7 @@ jig_capability_only_requested() {
         capability_command="$arg"
         case "$capability_command" in
           # jig-capability-only-subcommands-begin
-          adopt | claude | codex | doctor | init | presets | update)
+          adopt | agy | claude | codex | doctor | init | presets | update)
             # jig-capability-only-subcommands-end
             return 0
             ;;
@@ -389,9 +389,9 @@ fi
 
 # Agent homes are user-global, and the launched agent process must inherit the
 # directory where the user invoked the launcher rather than this Jig repo.
-if [ "$subcommand" = "codex" ] || [ "$subcommand" = "claude" ]; then
-  exec "$bin_path" "$@"
-fi
+case "$subcommand" in
+  agy | claude | codex) exec "$bin_path" "$@" ;;
+esac
 
 cd "$ROOT_DIR"
 exec "$bin_path" "$@"

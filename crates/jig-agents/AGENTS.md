@@ -2,16 +2,17 @@
 
 ## Purpose
 
-`crates/jig-agents` owns the agent providers Jig launches: Claude and Codex home discovery, account and usage inspection, credential lookup, and launch preparation behind the shared `AgentProvider` boundary. The CLI in `crates/jig` owns orchestration, pickers, process-wide signal supervision, and output.
+`crates/jig-agents` owns the agent providers Jig launches: Antigravity, Claude, and Codex home discovery, account and usage inspection, credential lookup, and launch preparation behind the shared `AgentProvider` boundary. The CLI in `crates/jig` owns orchestration, pickers, process-wide signal supervision, and output.
 
 ## Key entrypoints
 
 - `src/agent_provider.rs`: the `AgentProvider`, `SessionProvider`, and `HomeInspection` contract.
 - `src/selection.rs`: prompt-free selection by remaining subscription headroom; retains provider-owned home identities and emits diagnostic decisions.
+- `src/agy.rs` and `src/agy/`: Antigravity profile routing, local conversation lookup, and supervised native quota inspection.
 - `src/codex.rs` and `src/codex/`: Codex homes, app-server inspection, session resume lookup, and `codex/provider.rs`.
 - `src/claude.rs` and `src/claude/`: Claude homes, `claude/provider.rs`, transcript-based session resume lookup in `claude/resume.rs`, and read-only subscription usage under `claude/usage/`.
-- `src/session_id.rs`: UUID session-ID validation shared by both providers.
-- `src/home_paths.rs`: path primitives shared by both providers.
+- `src/session_id.rs`: UUID session-ID validation shared by providers.
+- `src/home_paths.rs`: path primitives shared by providers.
 
 ## Edit here for X
 

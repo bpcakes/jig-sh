@@ -1,6 +1,6 @@
 # Agent providers
 
-Claude and Codex implement the internal `AgentProvider` interface in
+Antigravity, Claude, and Codex implement the internal `AgentProvider` interface in
 `crates/jig-agents/src/agent_provider.rs`. Their CLI parsers dispatch homes and
 launch requests to `crates/jig/src/cli/agent_run.rs`. The common workflow checks usage
 support and JSON/launch combinations, supervises inspection, builds the picker,
@@ -25,17 +25,19 @@ bucket), a provider-owned `Home` type, and implementations of these operations:
 Providers own report schemas and inspection scheduling because existing contracts
 differ. Codex plain listing inspects accounts through its app-server; Claude plain
 listing only discovers directories, and `--usage` opts into credential/network
-access. Claude's picker waits up to 30 seconds for a Keychain permission dialog;
+access. Antigravity lists directories and uses its native `agy usage --json` command for inspection. For an alternate home, the prepared command retains a directory handle through its `launch_check`, which verifies file-login support and rechecks the directory identity before handoff. Both checks run with cooperative cancellation.
+
+Claude's picker waits up to 30 seconds for a Keychain permission dialog;
 headless inspection reads through the same tool, which may briefly show that
 dialog, but stops waiting after two seconds. These policies remain in provider
 adapters rather than the common CLI.
 
-`SessionProvider` is an optional extension implemented by Codex and Claude for
+`SessionProvider` is an optional extension implemented by Antigravity, Codex, and Claude for
 session-home lookup; like `homes_report`, it takes a cancellation callback, and
 the CLI owns the process-wide signal supervision around it. Other providers do
 not need a dummy implementation. Codex asks each home's app-server for the
 thread; Claude looks for the transcript file in each home's `projects`
-directory. Both resume automatically only when exactly one home matches and
+directory. Antigravity checks both current and legacy conversation filenames under its CLI state directory. All three resume automatically only when exactly one home matches and
 lookup coverage was complete. Each provider's CLI keeps its resume argument
 construction and calls its provider's session-ID validation.
 
@@ -83,8 +85,8 @@ and a nonexistent executable, proving that dry runs do not spawn. Picker tests
 also cover a primary subscription bucket unknown to Claude/Codex and providers
 without inspection or recommendation support.
 
-Validate changes with the affected provider/picker tests, the Claude and Codex
-launcher integration tests, and the repository test check using a newly built
+Validate changes with the affected provider/picker tests, the Antigravity, Claude, and
+Codex launcher integration tests, and the repository test check using a newly built
 `JIG_DEV_BIN=target/debug/jig`. Preserve the existing JSON schemas, forwarded native
 arguments, invocation directory, child exit status, and signal cleanup behavior.
 

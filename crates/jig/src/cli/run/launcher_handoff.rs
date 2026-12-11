@@ -116,6 +116,7 @@ impl CommandKind {
             }
             Self::Proxy(_) => root_commands::PROXY.launcher(),
             Self::Agent(_) => root_commands::AGENT.launcher(),
+            Self::Agy(_) => root_commands::AGY.launcher(),
             Self::Claude(_) => root_commands::CLAUDE.launcher(),
             Self::Codex(_) => root_commands::CODEX.launcher(),
             Self::AgentMap(_) => root_commands::AGENT_MAP.launcher(),

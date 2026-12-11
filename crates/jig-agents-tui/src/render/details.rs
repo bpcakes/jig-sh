@@ -245,7 +245,7 @@ fn window_lines(
     };
     let label = super::pad(&window_name(window), role_width + 2);
     let used = window.gauge.used.map_or_else(
-        || "usage unavailable".to_owned(),
+        || window.window.usage_amounts(),
         |used| format!("{} used", format_percent(used)),
     );
     let tail = format!(

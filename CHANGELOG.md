@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Added `jig agy homes`, `launch`, and `resume` for Antigravity, including quota inspection, a profile picker, and automatic selection.
+
 ### Removed
 
 - Removed `jig loop`, including scheduled Codex tasks and PR repair. Before
