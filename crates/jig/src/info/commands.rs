@@ -161,19 +161,6 @@ fn command_with_context(
                 "The bootstrap tool declaration or configured command is invalid.",
             ),
         ),
-        RootCommandId::Setup => manifest_command(
-            ctx,
-            command,
-            tool::BOOTSTRAP,
-            (
-                ReasonCode::BootstrapToolMissing,
-                "Setup cannot prepare project dependencies because the bootstrap tool is missing from the generated contract.",
-            ),
-            (
-                ReasonCode::BootstrapToolInvalid,
-                "Setup cannot prepare project dependencies because the bootstrap tool declaration or configured command is invalid.",
-            ),
-        ),
         RootCommandId::Dev => dev_command(ctx),
         RootCommandId::Run if ctx.contract_version() < 6 => not_configured_command(
             command,
@@ -257,7 +244,6 @@ pub(super) fn info_without_context(context_error: &str, fallback: ContextFallbac
             }
             RootCommandId::Update
             | RootCommandId::Bootstrap
-            | RootCommandId::Setup
             | RootCommandId::Check
             | RootCommandId::Run
             | RootCommandId::FileBudget

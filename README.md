@@ -26,8 +26,12 @@ previews by default and writes nothing until you re-run it with `--write`:
 ```sh
 jig adopt .            # preview: components found, files to create, warnings
 jig adopt . --write    # apply the reviewed preview
-scripts/jig setup      # bootstrap dependencies and verify the contract
+scripts/jig doctor
+scripts/jig bootstrap
+scripts/jig check contract
 ```
+
+If doctor reports missing agent tooling, follow the marketplace registration steps from `scripts/jig agent doctor`.
 
 The preview shows what Jig found and what it would change (trimmed):
 
@@ -151,7 +155,10 @@ jig init ./ExampleProject                                           # guided wiz
 jig init ./ExampleProject --preset rust-cli --no-input --no-vault   # one binary crate
 jig init ./ExampleProject --preset rust-react --db postgres --frontends web,landing,admin
 jig init ./ExampleProject --preset go-react --go-module example.com/example/project --db postgres --frontends web
-cd ./ExampleProject && scripts/jig setup
+cd ./ExampleProject
+scripts/jig doctor
+scripts/jig bootstrap
+scripts/jig check contract
 ```
 
 | Preset | Generated project shape | Toolchain requirements |
@@ -188,7 +195,9 @@ and [Rust applications on Batter](docs/rust-applications.md).
 cd /path/to/repository
 jig adopt .                 # preview only; nothing is written
 jig adopt . --write         # apply after reviewing the preview
-scripts/jig setup           # doctor, bootstrap, verify contract, doctor again
+scripts/jig doctor
+scripts/jig bootstrap
+scripts/jig check contract
 scripts/jig info targets    # what this repository can run
 ```
 

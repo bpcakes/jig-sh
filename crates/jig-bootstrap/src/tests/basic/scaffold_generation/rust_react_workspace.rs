@@ -9,15 +9,15 @@ fn assert_rust_react_guidance_and_policy(destination: &Path, output: &serde_json
                 .is_some_and(|step| step.contains("Export DATABASE_URL"))
         })
         .unwrap();
-    let setup = next_steps
+    let bootstrap = next_steps
         .iter()
-        .position(|step| step.as_str() == Some("scripts/jig setup"))
+        .position(|step| step.as_str() == Some("scripts/jig bootstrap"))
         .unwrap();
     let database_setup = next_steps
         .iter()
         .position(|step| step.as_str() == Some("bash scripts/setup-database.sh"))
         .unwrap();
-    assert!(setup < database_config);
+    assert!(bootstrap < database_config);
     assert!(database_config < database_setup);
     let context = jig_context::RepoContext::load_from(destination).unwrap();
     let agent_map_check = jig_policy::run_check(

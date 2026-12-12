@@ -15,7 +15,7 @@ use runtime::{
 use serde_json::{Value, json};
 
 use self::check::{DoctorCheck, check};
-use self::context_checks::{doctor_context_checks, doctor_context_checks_with_cancellation};
+use self::context_checks::doctor_context_checks;
 use self::vault::vault_check;
 
 mod agent;
@@ -45,14 +45,6 @@ pub(crate) use self::version_authority::go_version_selector;
 const COMMAND: &str = "doctor";
 
 pub(crate) fn run() -> Result<Value> {
-    run_with_optional_cancellation(None)
-}
-
-pub(crate) fn run_with_cancellation(cancelled: &dyn Fn() -> bool) -> Result<Value> {
-    run_with_optional_cancellation(Some(cancelled))
-}
-
-fn run_with_optional_cancellation(cancelled: Option<&dyn Fn() -> bool>) -> Result<Value> {
     let cwd = env::current_dir().context("Failed to resolve current directory")?;
     // Doctor is capability-only so it can diagnose an invalid generated
     // launcher contract. Its explicit JIG_REPO_ROOT target therefore remains
@@ -131,10 +123,7 @@ fn run_with_optional_cancellation(cancelled: Option<&dyn Fn() -> bool>) -> Resul
     match &ctx_result {
         Ok(ctx) => {
             checks.push(contract_check(ctx));
-            let context_checks = match cancelled {
-                Some(cancelled) => doctor_context_checks_with_cancellation(ctx, cancelled),
-                None => doctor_context_checks(ctx),
-            };
+            let context_checks = doctor_context_checks(ctx);
             checks.push(context_checks.required_tools);
             if let Some(rust_runtime) = context_checks.rust_runtime {
                 checks.push(rust_runtime);
@@ -209,7 +198,7 @@ fn run_with_optional_cancellation(cancelled: Option<&dyn Fn() -> bool>) -> Resul
             .as_ref()
             .map_err(std::string::ToString::to_string),
     ));
-    if let Some(history) = run_history::check_local_history(&root, cancelled) {
+    if let Some(history) = run_history::check_local_history(&root) {
         checks.push(history);
     }
 

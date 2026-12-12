@@ -233,9 +233,9 @@ fn launcher_capability_flag_allowlist_matches_clap_globals() {
     assert_eq!(capability_commands, capability_subcommands.join(","));
     let contract_check = Cli::try_parse_from(["jig", "check", "contract"]).unwrap();
     assert!(launcher_capability_only_command(&contract_check.command));
-    let setup = Cli::try_parse_from(["jig", "setup"]).unwrap();
+    let bootstrap = Cli::try_parse_from(["jig", "bootstrap"]).unwrap();
     assert!(
-        !launcher_capability_only_command(&setup.command),
+        !launcher_capability_only_command(&bootstrap.command),
         "repository-scoped commands must retain generated-launcher handoff validation"
     );
 

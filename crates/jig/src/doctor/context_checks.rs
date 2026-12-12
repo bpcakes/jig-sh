@@ -74,21 +74,6 @@ pub(super) fn doctor_context_checks(ctx: &RepoContext) -> DoctorContextChecks {
     }
 }
 
-pub(super) fn doctor_context_checks_with_cancellation(
-    ctx: &RepoContext,
-    cancelled: &dyn Fn() -> bool,
-) -> DoctorContextChecks {
-    let environment = DoctorEnvironment::capture();
-    doctor_context_checks_with_process_control(
-        ctx,
-        &environment,
-        DoctorProcessControl {
-            cancellation: Some(cancelled),
-            unavailable_reason: None,
-        },
-    )
-}
-
 fn doctor_context_checks_with_process_control(
     ctx: &RepoContext,
     environment: &DoctorEnvironment,

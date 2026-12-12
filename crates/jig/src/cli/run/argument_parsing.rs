@@ -6,10 +6,7 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::process;
 
-use clap::{
-    Parser,
-    error::{ContextKind, ContextValue, ErrorKind},
-};
+use clap::{Parser, error::ErrorKind};
 use jig_commands::root_commands;
 
 use crate::cli::output::print_json;
@@ -125,19 +122,7 @@ pub(in crate::cli) fn augmented_cli_error_message(
 pub(in crate::cli) fn usage_hint(error: &clap::Error, args: &[OsString]) -> Option<String> {
     let root_command = root_subcommand_index(args).and_then(|index| args[index].to_str());
     bootstrap_hints::template_hint(error)
-        .or_else(|| check::moved_command_hint(root_command?, invalid_subcommand(error)?))
         .or_else(|| bootstrap_hints::missing_init_path_hint(error, root_command?))
-}
-
-/// The subcommand name Clap rejected, from its structured error context.
-fn invalid_subcommand(error: &clap::Error) -> Option<&str> {
-    if error.kind() != ErrorKind::InvalidSubcommand {
-        return None;
-    }
-    match error.get(ContextKind::InvalidSubcommand)? {
-        ContextValue::String(name) => Some(name),
-        _ => None,
-    }
 }
 
 #[cfg(test)]

@@ -95,7 +95,6 @@ impl CommandKind {
             Self::Adopt(_) => root_commands::ADOPT.launcher(),
             Self::Update(_) => root_commands::UPDATE.launcher(),
             Self::Bootstrap => root_commands::BOOTSTRAP.launcher(),
-            Self::Setup => root_commands::SETUP.launcher(),
             Self::Doctor => root_commands::DOCTOR.launcher(),
             Self::Info(_) => root_commands::INFO.launcher(),
             Self::Dev(_) => root_commands::DEV.launcher(),
