@@ -548,54 +548,19 @@ fn the_removed_work_namespace_is_an_unknown_command() {
 }
 
 #[test]
-fn parses_state_archive_command() {
-    let cli = Cli::try_parse_from([
-        "jig",
-        "state",
-        "archive",
-        "--before",
-        "2026-01-01",
-        "--dry-run",
-    ])
-    .unwrap();
-
-    match cli.command {
-        CommandKind::State(StateCommand::Archive(opts)) => {
-            assert_eq!(opts.before, "2026-01-01");
-            assert!(opts.dry_run);
-        }
-        other => panic!("expected state archive command, got {other:?}"),
-    }
-}
-
-#[test]
 fn parses_state_maintenance_commands() {
     let cli = Cli::try_parse_from(["jig", "state", "diagnose"]).unwrap();
     assert!(matches!(
         cli.command,
         CommandKind::State(StateCommand::Diagnose)
     ));
+    for removed in ["archive", "restore"] {
+        let error = Cli::try_parse_from(["jig", "state", removed]).unwrap_err();
+        assert_eq!(error.kind(), clap::error::ErrorKind::InvalidSubcommand);
+    }
     assert!(Cli::try_parse_from(["jig", "state", "diagnose", "--deep"]).is_err());
 
     assert!(Cli::try_parse_from(["jig", "state", "compact", "sessions", "--dry-run"]).is_err());
-
-    let cli = Cli::try_parse_from([
-        "jig",
-        "state",
-        "restore",
-        "--backup",
-        ".agent/.cache/state-backups/sessions-1",
-    ])
-    .unwrap();
-    match cli.command {
-        CommandKind::State(StateCommand::Restore(opts)) => {
-            assert_eq!(
-                opts.backup,
-                std::path::PathBuf::from(".agent/.cache/state-backups/sessions-1")
-            );
-        }
-        other => panic!("expected state restore command, got {other:?}"),
-    }
 
     assert!(
         Cli::try_parse_from([

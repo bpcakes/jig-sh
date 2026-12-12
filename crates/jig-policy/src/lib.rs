@@ -11,8 +11,8 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
+use jig_context::RepoContext;
 use jig_context::repository_path::validate_repository_directory_path;
-use jig_context::{RepoContext, WorkGate};
 #[cfg(test)]
 use jig_execution::NoopExecutionObserver;
 use jig_execution::{ExecutionCommandError, ExecutionControl};
@@ -25,7 +25,7 @@ use git::{
     controlled_git_bytes, controlled_git_output, controlled_git_text, git_list_files, git_output,
     git_success, split_nul,
 };
-use jig_commands::tool_defs::{self, kind};
+use jig_commands::tool_defs::kind;
 
 pub struct AgentMapInput {
     pub map_path: PathBuf,
@@ -128,10 +128,9 @@ pub fn validate_contract(ctx: &RepoContext) -> std::result::Result<(), ContractV
     validate_contract_basics(ctx, &mut errors);
     validate_required_commands(ctx, &mut errors);
     let catalog = validate_repository_model(ctx, &mut errors);
-    validate_actions_and_evidence_gates(ctx, &mut errors);
+    validate_actions(ctx, &mut errors);
 
     validate_tool_definitions(ctx, catalog.as_ref(), &mut errors);
-    validate_work_tools(ctx, catalog.as_ref(), &mut errors);
 
     if errors.is_empty() {
         Ok(())
@@ -195,27 +194,11 @@ fn validate_repository_model(
             return None;
         }
     };
-    for gate in ctx.work_gates() {
-        let WorkGate::Evidence(gate) = gate else {
-            continue;
-        };
-        if let Err(error) = jig_repository::resolve_evidence_targets(&catalog, &gate.selector) {
-            errors.push(format!("Work gate '{}': {error}.", gate.id));
-        }
-    }
     Some(catalog)
 }
 
-fn validate_actions_and_evidence_gates(ctx: &RepoContext, errors: &mut Vec<String>) {
+fn validate_actions(ctx: &RepoContext, errors: &mut Vec<String>) {
     if ctx.contract_version() < 6 {
-        for gate in ctx.work_gates() {
-            if let WorkGate::Evidence(gate) = gate {
-                errors.push(format!(
-                    "Work gate '{}': evidence gates require jig contract version 6 or later.",
-                    gate.id
-                ));
-            }
-        }
         return;
     }
     for action in ctx.action_specs() {
@@ -406,45 +389,6 @@ fn validate_command_tool(
             "Command-backed tool {} references undeclared command {command_key}.",
             tool.name
         ));
-    }
-}
-
-fn validate_work_tools(
-    ctx: &RepoContext,
-    catalog: Option<&jig_repository::RepositoryCatalog>,
-    errors: &mut Vec<String>,
-) {
-    let mut work_tools = HashSet::new();
-    for name in ctx.work_check_tools() {
-        if !work_tools.insert(name.clone()) {
-            continue;
-        }
-        let Some(tool) = ctx.tool_spec(&name) else {
-            errors.push(format!(
-                "Configured work check or gate references undeclared tool: {name}."
-            ));
-            continue;
-        };
-        if !tool_defs::is_execution_tool(tool) {
-            errors.push(format!(
-                "Configured work check or gate tool is not an execution tool: {name}."
-            ));
-            continue;
-        }
-        let native_operation = catalog
-            .and_then(|catalog| catalog.action_for_alias(&name))
-            .and_then(|action| match &action.runner {
-                jig_contract::ActionRunner::Native { operation, .. } => Some(operation.as_str()),
-                jig_contract::ActionRunner::Command { .. }
-                | jig_contract::ActionRunner::Shell { .. }
-                | jig_contract::ActionRunner::Argv { .. }
-                | jig_contract::ActionRunner::RustNextestV1 { .. } => None,
-            });
-        if tool_defs::execution_tool_requires_name_for_native_operation(tool, native_operation) {
-            errors.push(format!(
-                "Configured work check or gate tool requires an argument: {name}."
-            ));
-        }
     }
 }
 

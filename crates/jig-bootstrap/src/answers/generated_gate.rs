@@ -9,14 +9,12 @@ pub(super) fn normalize_generated_gate_root(value: &str, label: &str) -> Result<
             "{label} '{value}' cannot be represented safely as a literal generated gate path; control characters and glob metacharacters (*, ?, [, ], {{, }}) are unsupported"
         );
     }
-    let pattern = if normalized == "." {
-        "**".to_string()
-    } else {
-        format!("{normalized}/**")
-    };
-    validate_gate_path_pattern("generated-policy", label, &pattern).with_context(|| {
-        format!("{label} '{value}' cannot be represented safely as a generated gate path")
-    })?;
+    if normalized.starts_with(char::is_whitespace) {
+        bail!("{label} '{value}' cannot start with whitespace");
+    }
+    if normalized.split('/').any(|component| component == ".agent") {
+        bail!("{label} '{value}' must be outside .agent");
+    }
     Ok(normalized)
 }
 

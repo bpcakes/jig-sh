@@ -107,7 +107,6 @@ For local git template checkouts, `jig init` / `jig adopt` use a committed sourc
   `ubuntu-latest` because service containers and the Docker daemon require Linux.
   Other generated jobs retain this configured runner and select Bash explicitly
   for repository-owned `run` steps.
-- `work.gates` (contracts through v8): gate declarations that are still parsed and validated but no longer evaluated as completion policy; on legacy contract v2–v5 repositories they define the default check profile, and adoption uses them for its gate preview. See [`work` Shape](#work-shape)
 - `agent_tooling`: agent-client tooling expected for this repository, including Jig Codex skills
 - `template_source_url`: optional canonical template source URL for portable recopy/update
 - `sqlx_enabled`: whether to generate SQLx and migration-specific contract pieces
@@ -166,10 +165,6 @@ Generated Go repositories use the root `go.mod` as their Go toolchain authority.
 - `frontend_apps`: list of app definitions. A frontend app may use `dir = "."` when the app lives at the repository root.
 - `dev`: Jig-native local development proxy settings and app definitions
 - `execution`: supervision limits for long-running configured commands and workers
-- `[work.tracker]` (contracts through v8): optional task-snapshot declaration that
-  Jig no longer reads. It accepts only `kind = "beads"`, requires a portable canonical
-  ULID `workspace_id`, fixes the store at the repository-root `.beads/`, and defaults
-  `export` to `"manual"`.
 
 The generated no-root-`Cargo.toml` Cargo defaults exit 0 and print a stable stdout prefix. The removed `work check` summary rendered that prefix as an intentional harness skip; no current command gives it special treatment.
 
@@ -182,7 +177,7 @@ Full-harness templates seed `.jig/file-budget.toml` once and declare the languag
 `[repository]` is the reviewed source of workspace identity. Its generated records are repeated as `components`, `actions`, `profiles`, and `default_check_profile` in `.agent/jig-contract.json`; runtime loading rejects a mismatch.
 
 - `[[repository.components]]` declares `id`, a literal repository-relative `root` (`.` is allowed), optional description/tags/dependencies, affected propagation, adapter ids, guidance, and per-field provenance. A non-root component may not live under `.agent/`, whose harness and runtime contents are deliberately excluded from source identity. Component dependencies must be acyclic; action dependencies form a separate acyclic execution graph.
-- `repository.tracker` (contract v9 or later) optionally declares `"beads"`: the root `.beads/` directory holds issue-tracker state that no check consumes, so it stays out of the source identity behind plan staleness and run input digests. It replaces `[work] receipt_metadata = ["beads"]`; see [Tracker state](public-contract.md#tracker-state).
+- `repository.tracker` (contract v9 or later) optionally declares `"beads"`: the root `.beads/` directory holds issue-tracker state that no check consumes, so it stays out of the source identity behind plan staleness and run input digests. See [Tracker state](public-contract.md#tracker-state).
 - `repository.affected_ignore` is a reviewed list of repository-relative globs whose changes do not select executable targets during affected planning. Generated full repositories ignore `.env`, `.env.*`, their nested forms, named guidance files such as `README.md` and `AGENTS.md`, `docs/**`, license files, and `.github/**`; remove or narrow those defaults when a check consumes one of those paths. Patterns may never match `.jig.toml` or `scripts/jig`, and an explicit action input always takes precedence over an ignore. Every remaining unignored, unclaimed path continues to fail closed: generated defaults deliberately do not ignore arbitrary Markdown fixtures, `.gitignore`, `Makefile`, or `justfile`, because those files can change program inputs, source discovery, or invoked commands. The ordinary source fingerprint remains conservative and still records observed ignored dotenv paths for plan identity and run input digests, so a dotenv edit changes those digests even when it does not widen a Git-affected plan. Jig prunes a wholly ignored directory instead of searching generated dependency and build trees; unignore the containing path when it holds an intentional dotenv input.
 - `[[repository.actions]]` declares a structured `{ component, action }` target, intent, effects, runner, repository-relative forward-slash input globs, target dependencies, optional `timeout_seconds`, result parser, compatibility aliases, and provenance. Action timeouts use the same valid 1–86,400 second range as `[execution].command_timeout_seconds`; omission inherits that repository default, while an action value is the more-specific override. Overrides are accepted for supervised command runners and the cooperatively supervised native schema runner. Other bounded in-process native operations reject an override because Jig cannot safely preempt them midway through a mutation; they check the deadline before entry, and a returned completion is authoritative because effects may already be durable. Inputs may intentionally name paths outside the component root to declare repository-global inputs, but may not be anchored under the unobserved `.agent/` tree. Affected selection unions action inputs at component scope: a matching path retains every selected candidate target on that component rather than pruning sibling actions independently.
 - `[[repository.profiles]]` declares a stable id and exact structured targets. `repository.default_check_profile` selects the profile used by bare `jig check`.
@@ -411,7 +406,7 @@ deleted. Current templates and binaries contain no legacy checker source.
 
 **Upgrade from 0.3.0:** `[status]` and `[[status.providers]]` are unknown configuration. Remove those tables when upgrading. 0.3.0 still accepted them.
 
-Jig rejects unknown `.jig.toml` keys so stale template answers fail early. The accepted top-level keys are `_src_path`, `_commit`, `_template_mode`, `_template_local_path`, `repo_name`, `default_branch`, `ci_github_runner`, `template_source_url`, `harness_footprint`, `backend_language`, `go_database`, `sqlx_enabled`, `rust_crate_roots`, `rust_migration_dir`, `migration_dir`, `rust_migration_layout`, `rust_sqlx_metadata_dir`, `schema_dump_enabled`, `schema_dump_command`, `schema_docs_dir`, `schema_check_command`, `sqlx_check_command`, `migration_add_command`, `application_contracts_enabled`, `bootstrap_command`, `contract_check_command`, `dev_command`, `rust_fmt_check_command`, `rust_clippy_command`, `rust_test_command`, `rust_test_locked_command`, `web_package_manager`, `frontend_apps`, `frontend_workspace_roots`, `repository`, `commands`, `vault`, `dev`, `work` (through contract v8), `execution`, and `agent_tooling`. `jig_version` remains a legacy accepted input only so contract v2/v3 repositories can preserve their internal config/manifest consistency; v4 and later renders omit and ignore it. `backend_language`, `go_database`, and the language-shaped command fields remain accepted for v5 migration but are omitted from v6 renders. `schema_check_command`, `migration_add_command`, and `contract_check_command` are likewise legacy accepted keys for older rendered repos; new renders use native binary implementations.
+Jig rejects unknown `.jig.toml` keys so stale template answers fail early. The accepted top-level keys are `_src_path`, `_commit`, `_template_mode`, `_template_local_path`, `repo_name`, `default_branch`, `ci_github_runner`, `template_source_url`, `harness_footprint`, `backend_language`, `go_database`, `sqlx_enabled`, `rust_crate_roots`, `rust_migration_dir`, `migration_dir`, `rust_migration_layout`, `rust_sqlx_metadata_dir`, `schema_dump_enabled`, `schema_dump_command`, `schema_docs_dir`, `schema_check_command`, `sqlx_check_command`, `migration_add_command`, `application_contracts_enabled`, `bootstrap_command`, `contract_check_command`, `dev_command`, `rust_fmt_check_command`, `rust_clippy_command`, `rust_test_command`, `rust_test_locked_command`, `web_package_manager`, `frontend_apps`, `frontend_workspace_roots`, `repository`, `commands`, `vault`, `dev`, `execution`, and `agent_tooling`. `jig_version` remains a legacy accepted input only so contract v2/v3 repositories can preserve their internal config/manifest consistency; v4 and later renders omit and ignore it. `backend_language`, `go_database`, and the language-shaped command fields remain accepted for v5 migration but are omitted from v6 renders. `schema_check_command`, `migration_add_command`, and `contract_check_command` are likewise legacy accepted keys for older rendered repos; new renders use native binary implementations.
 
 Nested accepted keys are:
 
@@ -425,11 +420,6 @@ Nested accepted keys are:
 - `[dev]`: `proxy_port`, `https_port`, `https`, `http2`, `lan`, `tld`, `workspace_discovery`, `apps`
 - `[[dev.apps]]`: `name`, `dir`, `kind`, `command`, `argv`, `port`, `host`, `proxy`
 - `[execution]`: `command_timeout_seconds`, `command_output_limit_bytes`
-- `[work]` (contracts through v8; v9 rejects it): `receipt_metadata`, `tracker`, `checks`, `gates`, `iteration_profile`, `refinements`; `iteration_profile` and `refinements` are accepted with any value but ignored, and `jig update` drops them
-- `[work.tracker]`: `kind`, `workspace_id`, `export`, `manual_export_guidance`; the
-  current `beads` kind accepts only manual export and no configurable store root
-- `[[work.gates]]`: `id`, `kind`, `tool`, `target`, `profile`, `conclusion`, `skill`, `fail_on`, `severity`, `scope`, `model`, `required`; check gates also accept `paths`, `paths_ignore`, and `reuse`
-- `[[work.refinements]]`: retired; entries are accepted without validation and ignored
 - `[agent_tooling.codex]`: `marketplaces`
 - `[[agent_tooling.codex.marketplaces]]`: `id`, `source`, `plugins`
 
@@ -623,25 +613,7 @@ logout, configuration changes, and continue/resume, or `jig codex resume ID` and
 Automatic selection does not retry a started session, reserve capacity for
 concurrent launches, or cache usage between invocations.
 
-## `work` Shape
-
-Contract v9 has no `work` block: `.jig.toml` rejects it, and `jig update`
-moves `receipt_metadata = ["beads"]` to `[repository] tracker = "beads"`, drops
-the rest, and reports what it dropped. Through contract v8 the block is still
-parsed and validated strictly. Their execution-authority digest stays unchanged
-unless `iteration_profile` was set or `refinements` was nonempty: those retired
-values no longer enter execution authority. `receipt_metadata` keeps working,
-while `tracker` is only validated. `checks` and `gates` still define the default
-check profile for legacy contract v2–v5 repositories and adoption's gate
-preview. `iteration_profile` and `refinements` are accepted with any value but
-ignored, never enter execution authority, and are dropped by `jig update`. See
-[Removed Work Commands](public-contract.md#removed-work-commands) for the
-command-level compatibility rules.
-
-### Focused Rust checks
-
-`work.iteration_profile` is accepted for compatibility but ignored; it selected
-the profile for the removed `work check --phase iteration`. `jig update` drops it.
+## Focused Rust checks
 
 Contract-v8-or-later repositories may declare the opt-in, versioned
 `rust_nextest_v1` runner. The following action uses ordinary target execution,
@@ -740,60 +712,6 @@ runner/argument tags: unsupported runtimes reject them rather than execute a
 silently weakened check. Existing string arguments and old run records retain
 their meaning. Probe CLI help before sending focus
 arguments to an older endpoint.
-
-### Legacy Beads tracker configuration
-
-Contracts through version 8 still accept and validate this legacy declaration
-for configuration compatibility. Jig no longer reads Beads task snapshots, and
-Doctor does not inspect their exports or report a tracker check:
-
-```toml
-[work.tracker]
-kind = "beads"
-workspace_id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
-export = "manual"
-manual_export_guidance = "Run the repository's documented Beads export step."
-```
-
-`workspace_id` must be a canonical uppercase ULID. The tracker root remains
-fixed at `.beads/`, and `export` defaults to its only accepted value, `manual`.
-Tracker kind, workspace identity, and export policy remain in these legacy
-contracts' execution authority; changing only the bounded compatibility text
-in `manual_export_guidance` preserves the contract digest. These accepted
-settings do not select or validate an export, read issues, or mutate Beads data.
-
-Tracker state ownership is a separate declaration: through contract v8,
-`[work] receipt_metadata = ["beads"]` excludes `.beads/` from source identity.
-Contract v9 rejects `[work]` and uses `[repository] tracker = "beads"` for that
-ownership. Refreshes to v9 migrate the receipt metadata declaration and report
-dropped work settings, including `[work.tracker]`. Use the repository's Beads
-workflow to inspect and export tasks; see [Tracker state](public-contract.md#tracker-state).
-
-### Gates
-
-```toml
-[[work.gates]]
-id = "verify"
-kind = "evidence"
-profile = "verify"
-conclusion = "success"
-```
-
-Gate declarations are still parsed and validated, but no command evaluates
-them as completion policy. An `evidence` gate names exactly one canonical
-`target = "api:test"` or checked-in `profile = "verify"`; `conclusion` currently
-accepts only `success` and defaults to it. Contract-v6 repositories generate a
-single gate for their default verification profile. Legacy `kind: check` gates
-must reference no-argument execution tools declared in `.agent/jig-contract.json`.
-Check gates may also declare repository-relative `paths` and `paths_ignore`
-globs and `reuse` on contract version 5 or later; these fields remain accepted
-but no longer select or reuse evidence.
-
-For compatibility, older repos may still use `work.checks`; Jig backfills entries that are not already declared in `work.gates` as required `kind: check` gates with generated IDs. When a tool is declared in both places, the explicit `work.gates` entry is authoritative. On legacy contract v2–v5 repositories these checks and gates define the default check profile used by bare `scripts/jig check`.
-
-Generated v6 profiles include applicable SQLx, sqlc, schema, language, frontend, and contract targets. Generated legacy repositories continue to emit the corresponding tool gates such as `jig.sqlx_check`, `jig.schema_check`, and `jig.schema_dump`. The legacy catalog's derived default verification profile excludes the one known effectful historical gate, `jig.schema_dump`, instead of making it part of bare `jig check`. Any other configured legacy gate that is not a read-only check is rejected instead of being silently omitted.
-
-`kind = "codex_review"` gates are still validated but never run; retired `[[work.refinements]]` entries are not validated. Review thresholds in `fail_on` and `severity` must name `critical`, `warning`, or `suggestion`, or the aliases `high`, `medium`, and `low`; `scope` must be `uncommitted`, `base:<ref>`, `base=<ref>`, `commit:<sha>`, or `commit=<sha>`.
 
 ## `frontend_apps` Shape
 
@@ -1356,9 +1274,6 @@ It also provides runtime-owned commands, including maintenance of append-only me
 - `scripts/jig codex resume SESSION_ID [--home HOME] --dry-run --json -- [CODEX_ARGS...]`
 - `scripts/jig state summary`
 - `scripts/jig state diagnose`
-- `scripts/jig state restore --backup <backup-directory-or-manifest>`
-- `scripts/jig state archive --before YYYY-MM-DD --dry-run`
-- `scripts/jig state archive --before YYYY-MM-DD`
 
 The former `scripts/jig work ...` commands were removed; every invocation fails
 with an unrecognized-subcommand usage error and exit status 2. Validate changes
@@ -1391,53 +1306,8 @@ Use `scripts/jig state diagnose` for a read-only size and integrity report.
 carry the findings. The report covers the legacy `receipts.jsonl`,
 `sessions.jsonl`, `plans.jsonl`, and `decisions.jsonl` streams, which Jig no
 longer writes or reads; keep them as history or remove them. It also includes
-local disk usage from maintenance backups under `.agent/.cache/state-backups/`
-and compressed run archives under `.agent/.cache/state-archives/`. The removed
-`--deep` flag, which analyzed receipt payloads and joined receipts to run
-history, is rejected. `state compact sessions` was removed. `state restore`
-no longer accepts session or receipt backups from earlier runtimes. Those
-backups remain under `.agent/.cache/state-backups/` as gzip JSONL and can be
-extracted manually to recover their historical records.
-
-Use `scripts/jig state archive --before ...` to shrink `runs.jsonl`; diagnosis
-recommends it once the stream reaches 8 MiB.
-`--before YYYY-MM-DD` is interpreted as a UTC cutoff date. Archiving never selects
-nonterminal runs, and refuses while any known run is nonterminal so live byte
-cursors remain valid. It writes whole run-event groups that ended before the
-cutoff to a gzip JSONL artifact under ignored `.agent/.cache/state-archives/`,
-and only then rewrites the active stream.
-Before the rewrite, Jig also stores a complete stream backup with a checksum
-manifest under `.agent/.cache/state-backups/`; `state restore --backup ...` can
-therefore recover the stream's exact original physical order. A changing
-run-journal restore refuses while any current run is nonterminal or any current
-run worker still holds its lease; an identical checksum no-op remains safe.
-Existing legacy files under
-`.agent/state/archive/` are left untouched and reported by diagnostics.
-`state export receipts` was removed.
-
-Maintenance backups and archives under `.agent/.cache/` are local, ignored
-recovery aids rather than durable or off-machine backups. Copy an artifact to
-durable storage before relying on it for long-term recovery. Human command
-output reports the relevant recovery path, compressed size, checksum, and
-whether active state changed.
-
-These commands repair or reduce the current working-tree files only. They never
-rewrite Git history, so blobs already reachable from commits remain until a
-separate, deliberately coordinated Git-history cleanup.
-
-Before an applying archive rewrite or restore, stop any Jig process
-that was launched with an older runtime which wrote through a pre-opened state
-file handle. Current runtimes coordinate through the repository state lock, but
-a writer already queued on the legacy file inode cannot follow an atomic rename.
-Diagnosis and dry-run archiving do not need this writer cutover.
-
-Treat `.agent/.cache/state-backups/` as short-lived rollback storage: keep the
-latest pre-rewrite backup until the repaired state has been verified, copy any
-artifact needed for long-term recovery outside the ignored cache, then remove
-obsolete cache artifacts. Keep selected run archives only for as long as
-their historical evidence is useful. `state diagnose` reports backup and archive
-bytes separately so this local cache does not become a second unbounded state
-store.
+local disk usage from existing backups in `.agent/.cache/state-backups/` and
+archives in `.agent/.cache/state-archives/`. These are gzip JSONL files.
 
 The `jig-sh` source repository selects its routine harness runtime separately from the source being developed. Its committed `.jig/source-runtime-version` selects an exact released Jig version. On a cold checkout, a normal invocation copies the matching installed native `jig` executable from `PATH` after checking both that version and the required contract/profile compatibility. Generated repositories without `.jig/runtime-version` still require `JIG_INSTALL_ALLOW_PATH_BINARY=1` before reusing a binary from `PATH`. Repositories with a release pin import only the exact pinned version. The executable is cached under `.git/jig-tools/source-release-VERSION/bin/jig` (or `.agent/.cache/jig/source-release-VERSION/bin/jig` when `.git` is not a directory). Source edits do not invalidate this release cache. An unavailable or incompatible selected release reports a recovery command instead of compiling the changing checkout or downloading a runtime. Run `scripts/jig --version` once to prepare the cache. This source-repository policy does not change the source stamps used by generated repositories.
 

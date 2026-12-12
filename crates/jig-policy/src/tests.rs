@@ -528,32 +528,6 @@ rust_test_command = "true"
 }
 
 #[test]
-fn contract_check_rejects_evidence_gates_before_contract_six() {
-    let temp = tempdir().unwrap();
-    TestRepoBuilder::new(temp.path())
-        .contract_version(5)
-        .config(
-            r#"
-harness_footprint = "minimal"
-
-[[work.gates]]
-id = "native-evidence"
-kind = "evidence"
-target = "api:test"
-"#,
-        )
-        .write();
-    let ctx = RepoContext::load_from(temp.path()).unwrap();
-
-    let output = contract_check(&ctx);
-
-    assert_eq!(output.exit_status, 1);
-    assert!(output.stderr.contains(
-        "Work gate 'native-evidence': evidence gates require jig contract version 6 or later."
-    ));
-}
-
-#[test]
 fn migration_immutability_parses_nul_name_status_entries() {
     let bytes = b"A\0migrations/002_added.up.sql\0M\0migrations/001_changed.up.sql\0R100\0migrations/001_old.up.sql\0migrations/001_new.up.sql\0D\0migrations/001_deleted.down.sql\0T\0migrations/001_type.sql\0";
 

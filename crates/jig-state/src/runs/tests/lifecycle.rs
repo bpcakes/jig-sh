@@ -29,39 +29,6 @@ fn unknown_future_events_are_ignored() {
 }
 
 #[test]
-fn archive_retains_unknown_only_future_runs_without_treating_them_as_nonterminal() {
-    let (_temp, ctx) = context();
-    let run_id = "run_future_only";
-    append_event(
-        &ctx,
-        RunEventRecord {
-            id: "run_event_future_only".into(),
-            run_id: run_id.into(),
-            event: "future_annotation".into(),
-            timestamp_ms: 1,
-            plan: None,
-            target: None,
-            result: None,
-            conclusion: None,
-        },
-    )
-    .unwrap();
-
-    let preview = runs_archive(&ctx, &u64::MAX.to_string(), true).unwrap();
-    assert_eq!(preview["runs_archived"], 0);
-    assert_eq!(preview["runs_retained"], 1);
-
-    let applied = runs_archive(&ctx, &u64::MAX.to_string(), false).unwrap();
-    assert_eq!(applied["runs_archived"], 0);
-    assert_eq!(applied["runs_retained"], 1);
-    assert!(
-        fs::read_to_string(ctx.state_file(RUNS_FILE))
-            .unwrap()
-            .contains(run_id)
-    );
-}
-
-#[test]
 fn corrupt_known_lifecycle_is_rejected() {
     let (_temp, ctx) = context();
     let (started, _lease) = start_run(&ctx, plan()).unwrap();

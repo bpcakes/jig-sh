@@ -13,7 +13,7 @@ use jig_context::repository_path::{
 use jig_context::{
     DEFAULT_CODEX_MARKETPLACE_ID, DEFAULT_CODEX_MARKETPLACE_SOURCE, ExecutionConfig,
     RustMigrationLayout, config_app_dirs_match, default_codex_marketplace_plugins,
-    validate_gate_path_pattern, validate_schema_docs_dir, validate_web_package_manager,
+    validate_schema_docs_dir, validate_web_package_manager,
 };
 use jig_contract::{TargetId, tool};
 use jig_repository::shell::{optional_cargo_command, quote as shell_quote};

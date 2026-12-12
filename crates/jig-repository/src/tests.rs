@@ -25,9 +25,6 @@ fn legacy_tools_are_repo_targets_with_bidirectional_aliases() {
             r#"
 [commands]
 go_test_command = "go test ./..."
-
-[work]
-checks = ["jig.test"]
 "#,
         )
         .tool(serde_json::to_value(command_tool("jig.test", "go_test_command")).unwrap())
@@ -188,8 +185,8 @@ fn legacy_alias_collisions_get_order_independent_target_ids() {
     ];
     let reversed = [tools[1].clone(), tools[0].clone()];
 
-    let first = RepositoryCatalog::from_legacy(5, "digest", &tools, &[]).unwrap();
-    let second = RepositoryCatalog::from_legacy(5, "digest", &reversed, &[]).unwrap();
+    let first = RepositoryCatalog::from_legacy(5, "digest", &tools).unwrap();
+    let second = RepositoryCatalog::from_legacy(5, "digest", &reversed).unwrap();
     assert_eq!(
         first.target_for_alias("jig.foo_bar"),
         second.target_for_alias("jig.foo_bar")
@@ -201,18 +198,12 @@ fn legacy_alias_collisions_get_order_independent_target_ids() {
 }
 
 #[test]
-fn legacy_default_profile_skips_effectful_generated_check_gates() {
+fn legacy_default_profile_skips_effectful_actions() {
     let tools = [
         command_tool("jig.test", "test_command"),
         command_tool("jig.schema_dump", "schema_dump_command"),
     ];
-    let catalog = RepositoryCatalog::from_legacy(
-        5,
-        "digest",
-        &tools,
-        &["jig.test".into(), "jig.schema_dump".into()],
-    )
-    .unwrap();
+    let catalog = RepositoryCatalog::from_legacy(5, "digest", &tools).unwrap();
     let profile = catalog
         .profile(catalog.default_check_profile().unwrap())
         .unwrap();
@@ -223,16 +214,6 @@ fn legacy_default_profile_skips_effectful_generated_check_gates() {
         .unwrap();
     assert_eq!(schema_dump.intent, ActionIntent::Generate);
     assert!(schema_dump.effects.contains(&ActionEffect::Worktree));
-}
-
-#[test]
-fn legacy_default_profile_rejects_unknown_effectful_check_gates() {
-    let tools = [command_tool("jig.migration_add", "migration_add_command")];
-
-    let error = RepositoryCatalog::from_legacy(5, "digest", &tools, &["jig.migration_add".into()])
-        .unwrap_err();
-
-    assert!(error.to_string().contains("is not a read-only check"));
 }
 
 #[test]

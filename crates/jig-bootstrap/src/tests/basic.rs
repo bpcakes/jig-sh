@@ -238,45 +238,6 @@ fn assert_tracker_ownership(config: &toml::Value) {
     assert!(config.get("work").is_none());
 }
 
-/// Adds the optional `[work]` authority contract 8 accepted.
-fn add_contract_eight_work_authority(repo: &Path) {
-    let path = repo.join(".jig.toml");
-    let mut config = toml::from_str::<toml::Value>(&fs::read_to_string(&path).unwrap()).unwrap();
-    config["work"].as_table_mut().unwrap().extend([
-        (
-            "receipt_metadata".into(),
-            toml::Value::Array(vec![toml::Value::from("beads")]),
-        ),
-        (
-            "tracker".into(),
-            toml::Value::Table(toml::Table::from_iter([
-                ("kind".into(), toml::Value::from("beads")),
-                (
-                    "workspace_id".into(),
-                    toml::Value::from("01ARZ3NDEKTSV4RRFFQ69G5FAV"),
-                ),
-                ("export".into(), toml::Value::from("manual")),
-            ])),
-        ),
-        (
-            "checks".into(),
-            toml::Value::Array(vec![toml::Value::from("jig.fmt_check")]),
-        ),
-    ]);
-    fs::write(&path, toml::to_string_pretty(&config).unwrap()).unwrap();
-}
-
-fn assert_contains_note(notes: &serde_json::Value, expected: &[&str]) {
-    let notes = notes.as_array().unwrap();
-    assert!(
-        notes.iter().any(|note| {
-            let note = note.as_str().unwrap();
-            expected.iter().all(|fragment| note.contains(fragment))
-        }),
-        "no note contains {expected:?}: {notes:#?}"
-    );
-}
-
 fn configure_frontend_fixture(repo: &Path) {
     fs::create_dir_all(repo.join("apps/web")).unwrap();
     fs::write(repo.join("package.json"), r#"{"private":true}"#).unwrap();

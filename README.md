@@ -342,7 +342,7 @@ The generated `AGENTS.md` tells agents to discover targets with
 ```sh
 scripts/jig state summary             # recent target results and their run IDs
 scripts/jig status run RUN_ID --json  # one run, including failed targets' output tails
-scripts/jig state diagnose            # run-history growth and archive candidates
+scripts/jig state diagnose            # journal sizes and integrity
 ```
 
 See [Runtime State](docs/public-contract.md#runtime-state).

@@ -300,7 +300,7 @@ pub(crate) enum CommandKind {
         subcommand
     )]
     AgentMap(AgentMapCommand),
-    /// Inspect and archive runtime-owned Jig state.
+    /// Inspect runtime-owned Jig state.
     #[command(
         name = root_commands::STATE.name,
         display_order = root_commands::STATE.display_order,

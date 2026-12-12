@@ -1,5 +1,5 @@
 use anyhow::Result;
-use jig_context::{DevAppConfig, REPO_CONTEXT_NOT_FOUND, RepoContext, WorkGate};
+use jig_context::{DevAppConfig, REPO_CONTEXT_NOT_FOUND, RepoContext};
 use serde_json::{Value, json};
 
 #[cfg(test)]
@@ -105,7 +105,7 @@ fn repo_info_with_vault(ctx: &RepoContext, vault: VaultCapability) -> Value {
             })
         })
         .collect::<Vec<_>>();
-    let mut value = json!({
+    json!({
         "ok": true,
         "command": COMMAND,
         "repo": {
@@ -154,18 +154,7 @@ fn repo_info_with_vault(ctx: &RepoContext, vault: VaultCapability) -> Value {
             "workspace_discovery": ctx.dev_config().workspace_discovery,
         },
         "dev_apps": dev_apps,
-    });
-    // `[work]` settings exist only through contract 8.
-    if ctx.contract_version() <= jig_context::LAST_WORK_CONFIG_CONTRACT_VERSION {
-        value["check_tools"] = json!(ctx.work_check_tools());
-        value["work_gates"] = json!(
-            ctx.work_gates()
-                .iter()
-                .map(work_gate_value)
-                .collect::<Vec<_>>()
-        );
-    }
-    value
+    })
 }
 
 struct VaultCapability {
@@ -232,49 +221,6 @@ fn dev_app_value(app: &DevAppConfig) -> Value {
     })
 }
 
-fn work_gate_value(gate: &WorkGate) -> Value {
-    match gate {
-        WorkGate::Check(gate) => json!({
-            "id": &gate.id,
-            "kind": "check",
-            "tool": &gate.tool,
-            "required": gate.required,
-        }),
-        WorkGate::Evidence(gate) => {
-            let (target, profile) = match &gate.selector {
-                jig_context::WorkEvidenceSelector::Target(target) => {
-                    (Some(target.to_string()), None)
-                }
-                jig_context::WorkEvidenceSelector::Profile(profile) => {
-                    (None, Some(profile.to_string()))
-                }
-            };
-            json!({
-                "id": &gate.id,
-                "kind": "evidence",
-                "target": target,
-                "profile": profile,
-                "conclusion": gate.conclusion,
-                "required": gate.required,
-            })
-        }
-        WorkGate::CodexReview(gate) => json!({
-            "id": &gate.id,
-            "kind": "codex_review",
-            "skill": &gate.skill,
-            "fail_on": gate.threshold,
-            "scope": &gate.scope,
-            "model": &gate.model,
-            "required": gate.required,
-        }),
-        WorkGate::Unsupported(gate) => json!({
-            "id": &gate.id,
-            "kind": &gate.kind,
-            "required": gate.required,
-        }),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use jig_commands::tool_defs::tool;
@@ -312,8 +258,6 @@ mod tests {
     }
 
     fn assert_repo_integrations(output: &Value) {
-        assert_eq!(output["check_tools"][0], "jig.test");
-        assert_eq!(output["work_gates"][0]["id"], "tests");
         assert_eq!(output["dev_apps"][0]["name"], "web");
         assert_eq!(output["frontend_apps"][0]["kind"], "vite");
         assert_eq!(output["frontend_apps"][0]["role"], "spa");
@@ -484,11 +428,6 @@ name = "web"
 dir = "apps/web"
 kind = "vite"
 argv = ["npm", "run", "dev"]
-
-[[work.gates]]
-id = "tests"
-kind = "check"
-tool = "jig.test"
 
 [agent_tooling.codex]
 marketplaces = []
