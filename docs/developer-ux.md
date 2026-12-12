@@ -287,11 +287,12 @@ every target result on cancellation or explicit fail-fast skips. Execution flags
 may appear before or after target selectors, for example
 `scripts/jig check api:test --fail-fast`.
 
-## State Health And Retention
+## Inspecting run history
 
-Jig provides an offline repair path for its own repository state. `scripts/jig state diagnose` reports stream sizes and integrity without mutating state and recommends run archiving once `runs.jsonl` reaches 8 MiB. Legacy `receipts.jsonl`, `sessions.jsonl`, `plans.jsonl`, and `decisions.jsonl` streams are still sized and checked, but Jig no longer reads them; keep them as history or remove them. `state compact sessions` was removed, and `state restore --backup <path>` no longer restores the sessions backups it created.
-
-Run retention is also local. Checks record run history. `state archive --before <date>` compresses completed runs that ended before the cutoff into ignored `.agent/.cache/state-archives/`, writes an exact manifested pre-archive backup under `.agent/.cache/state-backups/`, and shrinks `runs.jsonl`. `state restore --backup <path>` can restore that exact preimage. Cache artifacts are ignored local recovery aids rather than durable backups, and neither operation rewrites Git history, so durable retention and committed historical blobs require separate, coordinated handling.
+Use `scripts/jig state summary` for recent target results and
+`scripts/jig status run ID` for a single run. `scripts/jig state diagnose`
+reports stream sizes and integrity, including older journals and local disk
+usage from existing backups and archives.
 
 ## Dev Proxy
 

@@ -15,7 +15,7 @@ use jig_contract::{
 };
 use sha2::{Digest, Sha256};
 
-use jig_context::{CommandTimeout, MAX_COMMAND_TIMEOUT_SECONDS, RepoContext, WorkEvidenceSelector};
+use jig_context::{CommandTimeout, MAX_COMMAND_TIMEOUT_SECONDS, RepoContext};
 
 pub use inspect::{InspectRequest, inspect_repository};
 pub use planner::{
@@ -103,9 +103,6 @@ fn parse_selector_part<T>(
         Ok(SelectorPart::Exact(parse(value.to_owned())?))
     }
 }
-
-mod evidence;
-pub use evidence::resolve_evidence_targets;
 
 pub fn validate_read_only_check_closure<'a, 'b>(
     actions: impl IntoIterator<Item = &'a ActionSpec>,
@@ -209,7 +206,6 @@ impl RepositoryCatalog {
                 ctx.contract_version(),
                 ctx.contract_digest(),
                 ctx.tool_specs(),
-                &ctx.work_check_tools(),
             )
         }
     }
@@ -350,7 +346,6 @@ impl RepositoryCatalog {
         contract_version: u32,
         config_digest: &str,
         manifest_tools: &[ManifestTool],
-        configured_checks: &[String],
     ) -> Result<Self> {
         if contract_version >= NATIVE_REPOSITORY_CONTRACT_VERSION {
             bail!("legacy tool projection is only valid for contracts before version 6");
@@ -388,7 +383,7 @@ impl RepositoryCatalog {
             actions.insert(target, action);
         }
 
-        let default_targets = legacy_default_targets(&actions, &aliases, configured_checks)?;
+        let default_targets = legacy_default_targets(&actions);
         let (profiles, default_check_profile) = if default_targets.is_empty() {
             (BTreeMap::new(), None)
         } else {

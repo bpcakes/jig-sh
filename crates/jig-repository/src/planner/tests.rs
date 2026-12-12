@@ -236,8 +236,7 @@ fn canonical_shaped_legacy_alias_falls_back_when_it_matches_no_target() {
         ManifestTool::new("api:test", "command", "Run legacy API tests.")
             .with_command("api_test_command"),
     ];
-    let checks = vec!["api:test".to_owned()];
-    let catalog = RepositoryCatalog::from_legacy(5, "sha256:config", &tools, &checks).unwrap();
+    let catalog = RepositoryCatalog::from_legacy(5, "sha256:config", &tools).unwrap();
 
     let plan = plan_run_with_source(
         &catalog,

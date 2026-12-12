@@ -19,10 +19,6 @@ struct RepositoryExecutionAuthority<'a> {
     schema_dump_enabled: bool,
     commands: BTreeMap<String, &'a str>,
     frontend_apps: &'a [FrontendAppConfig],
-    /// Epochs through 8 always hash a work authority, even for an absent
-    /// `[work]`, so their digests stay stable; later epochs have none.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    work: Option<work_config::WorkExecutionAuthority<'a>>,
     execution: &'a ExecutionConfig,
 }
 
@@ -73,7 +69,6 @@ pub(super) fn contract_source_digest(
         repository: _,
         vault: _,
         dev: _,
-        work,
         execution,
         agent_tooling: _,
     } = config;
@@ -86,11 +81,6 @@ pub(super) fn contract_source_digest(
             .entry((*key).into())
             .or_insert_with(|| accessor(config));
     }
-    let declares_work_authority = manifest
-        .get("contract_version")
-        .and_then(serde_json::Value::as_u64)
-        .is_none_or(|version| version <= u64::from(LAST_WORK_CONFIG_CONTRACT_VERSION));
-    let absent_work = WorkConfig::default();
     let authority = RepositoryExecutionAuthority {
         schema_version: 2,
         manifest,
@@ -106,8 +96,6 @@ pub(super) fn contract_source_digest(
         schema_dump_enabled: *schema_dump_enabled,
         commands: effective_commands,
         frontend_apps,
-        work: declares_work_authority
-            .then(|| work.as_ref().unwrap_or(&absent_work).execution_authority()),
         execution,
     };
     let encoded = serde_json::to_vec(&authority)

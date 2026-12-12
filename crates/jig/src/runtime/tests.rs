@@ -437,8 +437,6 @@ fn repository_check_explains_and_executes_the_legacy_default_profile() {
 [commands]
 fmt_command = "printf 'fmt ran\n'"
 test_command = "printf 'test ran\n'"
-[work]
-checks = ["jig.fmt_check", "jig.test"]
 "#,
         )
         .required_commands(["fmt_command", "test_command"])
@@ -507,9 +505,6 @@ fn repository_check_persists_queryable_runs_without_receipts() {
 [commands]
 fmt_command = "printf 'fmt ran\n'"
 test_command = "printf 'test ran\n'"
-
-[work]
-checks = ["jig.fmt_check", "jig.test"]
 "#,
         )
         .required_commands(["fmt_command", "test_command"])
@@ -576,9 +571,6 @@ fn repository_execution_rejects_a_stale_plan_before_creating_a_run() {
             r#"
 [commands]
 test_command = "printf 'test ran\n'"
-
-[work]
-checks = ["jig.test"]
 "#,
         )
         .required_commands(["test_command"])

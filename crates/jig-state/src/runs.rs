@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
@@ -11,26 +10,18 @@ use jig_contract::{
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 #[cfg(test)]
 use std::cell::Cell;
-use ulid::Ulid;
 
 use jig_context::RepoContext;
 
 use super::jsonl::{
-    JsonlWriteGuard, RawJsonlRecord, RawJsonlRewrite, append_jsonl,
-    lock_existing_cache_with_cancellation, opened_file_is_current, rewrite_jsonl_raw_locked,
-    scan_jsonl_raw, scan_jsonl_raw_locked, with_jsonl_write_lock,
+    RawJsonlRecord, append_jsonl, lock_existing_cache_with_cancellation, opened_file_is_current,
+    scan_jsonl_raw,
 };
 use super::records::RunEventRecord;
 use super::support::{AdvisoryLeaseFile, ensure_state_layout, new_id, now_ms};
-use super::{
-    MAINTENANCE_WRITER_COORDINATION_NOTE,
-    compression::{
-        GzipWriteReport, decompress_gzip_to_temp, remove_invalid_gzip, write_gzip_atomic,
-    },
-};
+mod lifecycle;
 use lifecycle::validate_run_plan_structure;
 
 const RUNS_FILE: &str = "runs.jsonl";
@@ -87,16 +78,6 @@ pub fn start_run_with_execution_lease(
     let (run, lease, _) =
         start_run_with_event_cursor_and_execution_lease(ctx, plan, repository_execution)?;
     Ok((run, lease))
-}
-
-#[cfg(test)]
-pub fn start_run_with_event_cursor(
-    ctx: &RepoContext,
-    plan: RunPlan,
-) -> Result<(DurableRun, RunLease, RunEventCursor)> {
-    let repository_execution =
-        super::execution_leases::acquire_repository_execution_lease(ctx, &plan.effects)?;
-    start_run_with_event_cursor_and_execution_lease(ctx, plan, repository_execution)
 }
 
 pub fn start_run_with_event_cursor_and_execution_lease(
@@ -203,12 +184,11 @@ fn open_run_lease(ctx: &RepoContext, run_id: &str) -> Result<File> {
 }
 
 fn run_lease_path(ctx: &RepoContext, run_id: &str) -> Result<std::path::PathBuf> {
-    run_lease_path_for_root(ctx.root(), run_id)
-}
-
-fn run_lease_path_for_root(root: &Path, run_id: &str) -> Result<std::path::PathBuf> {
     validate_run_id_for_lease(run_id)?;
-    Ok(root.join(RUN_LEASE_DIR).join(format!("{run_id}.lock")))
+    Ok(ctx
+        .root()
+        .join(RUN_LEASE_DIR)
+        .join(format!("{run_id}.lock")))
 }
 
 fn validate_run_id_for_lease(run_id: &str) -> Result<()> {
@@ -221,45 +201,6 @@ fn validate_run_id_for_lease(run_id: &str) -> Result<()> {
         bail!("run id cannot be used as a safe worker lease filename");
     }
     Ok(())
-}
-
-fn run_lease_is_idle(ctx: &RepoContext, run_id: &str) -> Result<bool> {
-    run_lease_is_idle_at_root(ctx.root(), run_id)
-}
-
-fn run_lease_is_idle_at_root(root: &Path, run_id: &str) -> Result<bool> {
-    let path = run_lease_path_for_root(root, run_id)?;
-    let file = match OpenOptions::new().read(true).write(true).open(&path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(true),
-        Err(error) => {
-            return Err(error)
-                .with_context(|| format!("Failed to inspect run lease {}", path.display()));
-        }
-    };
-    match file.try_lock_exclusive() {
-        Ok(true) => {
-            FileExt::unlock(&file)
-                .with_context(|| format!("Failed to release run lease {}", path.display()))?;
-            Ok(true)
-        }
-        Ok(false) => Ok(false),
-        Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(false),
-        Err(error) => {
-            Err(error).with_context(|| format!("Failed to inspect run lease {}", path.display()))
-        }
-    }
-}
-
-fn remove_run_lease(ctx: &RepoContext, run_id: &str) -> Result<bool> {
-    let path = run_lease_path(ctx, run_id)?;
-    match fs::remove_file(&path) {
-        Ok(()) => Ok(true),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(error) => {
-            Err(error).with_context(|| format!("Failed to remove run lease {}", path.display()))
-        }
-    }
 }
 
 pub fn mark_run_running(ctx: &RepoContext, run_id: &str) -> Result<()> {
@@ -387,11 +328,8 @@ fn read_run_events_reverse_with_lock(
             }
         }
 
-        // Atomic archive and restore operations replace the journal while
-        // holding the stable cache lock. A reader may have opened the old
-        // inode before that replacement and acquired its data-file lock only
-        // after the writer finished, so coordinate with the cache lock and
-        // verify identity before scanning.
+        // A concurrent replacement can leave this handle on an old inode.
+        // Verify its identity under the cache lock before scanning.
         let cache_lock = match lock_existing_cache_with_cancellation(path, &|| false) {
             Ok(lock) => lock,
             Err(error) => {
@@ -747,13 +685,6 @@ fn target_result_mut<'a>(
         .find(|result| &result.target == target)
         .ok_or_else(|| anyhow::anyhow!("run '{run_id}' references unplanned target '{target}'"))
 }
-
-mod archive;
-mod lease_inventory;
-pub(super) mod lifecycle;
-pub use archive::runs_archive;
-pub(super) use archive::{ensure_run_stream_replaceable, validate_run_stream};
-pub use lease_inventory::active_run_lease_ids;
 
 #[cfg(test)]
 mod tests;

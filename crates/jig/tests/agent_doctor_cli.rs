@@ -45,11 +45,6 @@ jig_version = "{}"
 custom_check_command = "printf 'fixture check\\n'"
 bootstrap_command = "scripts/bootstrap-child.sh"
 
-[[work.gates]]
-id = "custom"
-kind = "check"
-tool = "jig.custom_check"
-
 [[agent_tooling.codex.marketplaces]]
 id = "test-skills"
 source = "example/test-skills"

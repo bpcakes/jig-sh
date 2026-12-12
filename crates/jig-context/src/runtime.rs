@@ -34,12 +34,7 @@ static PREVALIDATED_LAUNCHER_CONTEXT: Mutex<Option<RepoContext>> = Mutex::new(No
 
 pub const JIG_REPO_ROOT_ENV: &str = "JIG_REPO_ROOT";
 pub const MIN_SUPPORTED_CONTRACT_VERSION: u32 = 2;
-/// The last epoch whose `.jig.toml` may declare the retired `[work]` section.
-pub const LAST_WORK_CONFIG_CONTRACT_VERSION: u32 = 8;
-/// The first epoch without `[work]`; it moves tracker ownership to
-/// `[repository] tracker`. Unreleased epochs are consolidated into this v9
-/// successor to the last released generated contract, v8.
-pub const WORK_CONFIG_RETIRED_CONTRACT_VERSION: u32 = 9;
+pub const REPOSITORY_TRACKER_CONTRACT_VERSION: u32 = 9;
 pub const GIT_RUNTIME_CACHE_BASE: &str = ".git/jig-tools";
 pub const FALLBACK_RUNTIME_CACHE_BASE: &str = ".agent/.cache/jig";
 pub const RUNTIME_CACHE_PROFILE_SUFFIX: &str = "-runtime";

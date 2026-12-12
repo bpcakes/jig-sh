@@ -169,7 +169,7 @@ impl AnswerInput {
         raw.merge_opts(answers);
         let reject = |input| reject_rust_only_input(preset, input);
 
-        for key in ["repository", "commands", "work"] {
+        for key in ["repository", "commands"] {
             if self.shape.contains_top_level_key(key) {
                 return reject(key);
             }

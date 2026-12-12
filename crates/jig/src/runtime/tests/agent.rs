@@ -217,11 +217,6 @@ fn agent_doctor_matches_relative_config_to_absolute_codex_source() {
 [[agent_tooling.codex.marketplaces]]
 id = "local-skills"
 source = "../jig-skills"
-
-[[work.gates]]
-id = "custom"
-kind = "check"
-tool = "jig.custom_check"
 "#,
         )
         .write_config();
@@ -264,11 +259,6 @@ fn agent_doctor_accepts_empty_marketplace_config_without_codex() {
             r#"
 [agent_tooling.codex]
 marketplaces = []
-
-[[work.gates]]
-id = "custom"
-kind = "check"
-tool = "jig.custom_check"
 "#,
         )
         .write_config();
@@ -429,11 +419,6 @@ fn agent_bootstrap_uses_single_configured_marketplace_source() {
 id = "local-skills"
 source = "./jig-skills"
 plugins = ["local-rust@local-skills"]
-
-[[work.gates]]
-id = "custom"
-kind = "check"
-tool = "jig.custom_check"
 "#,
         )
         .write_config();
@@ -637,11 +622,6 @@ source = "../first-skills"
 [[agent_tooling.codex.marketplaces]]
 id = "second-skills"
 source = "../second-skills"
-
-[[work.gates]]
-id = "custom"
-kind = "check"
-tool = "jig.custom_check"
 "#,
         )
         .write_config();

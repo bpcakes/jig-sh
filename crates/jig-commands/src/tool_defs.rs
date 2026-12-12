@@ -1,4 +1,3 @@
-use jig_contract::ManifestTool;
 pub use jig_contract::{kind, tool};
 
 pub mod args {
@@ -50,9 +49,7 @@ pub mod cli_command {
     pub const PROXY_SERVICE_UNINSTALL: &str = "uninstall";
     pub const PROXY_START: &str = "start";
     pub const PROXY_STOP: &str = "stop";
-    pub const STATE_ARCHIVE: &str = "archive";
     pub const STATE_DIAGNOSE: &str = "diagnose";
-    pub const STATE_RESTORE: &str = "restore";
     pub const STATE_SUMMARY: &str = "summary";
     pub const SQLX_MIGRATION: &str = "migration";
     pub const SQLX_MIGRATION_ADD: &str = "add";
@@ -83,30 +80,4 @@ pub mod cli_command {
     pub const VAULT_SECRET_SET: &str = "set";
     pub const VAULT_STATUS: &str = "status";
     pub const VAULT_TUI: &str = "tui";
-}
-
-pub fn is_command_tool(tool: &ManifestTool) -> bool {
-    tool.kind == kind::COMMAND
-}
-
-pub fn is_native_tool(tool: &ManifestTool) -> bool {
-    tool.kind == kind::NATIVE
-}
-
-pub fn is_execution_tool(tool: &ManifestTool) -> bool {
-    is_command_tool(tool) || is_native_tool(tool)
-}
-
-pub fn execution_tool_requires_name(tool: &ManifestTool) -> bool {
-    jig_features::native_tool_requires_name(&tool.name)
-}
-
-pub fn execution_tool_requires_name_for_native_operation(
-    tool: &ManifestTool,
-    native_operation: Option<&str>,
-) -> bool {
-    native_operation.map_or_else(
-        || execution_tool_requires_name(tool),
-        jig_features::native_tool_requires_name,
-    )
 }

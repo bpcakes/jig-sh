@@ -30,8 +30,15 @@
   bootstrap configured dependencies with `scripts/jig bootstrap`, and verify
   the harness with `scripts/jig check contract`. For missing Codex marketplaces,
   `scripts/jig agent doctor` lists the registration commands.
-- Removed the hidden `state archive --include-runs` flag and custom hints for
-  retired check commands. Use `jig state archive --before CUTOFF` to archive runs.
+- Removed `jig state archive` and `jig state restore`. Existing archives and
+  backups remain on disk as gzip JSONL. Use the runtime that created a backup
+  if you need to restore it before upgrading.
+- Removed `[work]` configuration in all contract versions. Before upgrading,
+  remove the table and its subtables. Move selected checks into repository
+  profiles and set `[repository] tracker = "beads"` on contract v9 if needed.
+  Replan pending checks on contracts through v8 after upgrading. On v2–v5,
+  bare `jig check` selects the default read-only checks.
+- Removed custom hints for retired check commands.
 - Removed `jig loop`, including scheduled Codex tasks and PR repair. Before
   upgrading, disable external dispatch jobs, inspect occurrences and retained
   worktrees with the previous runtime, and remove `[loop]` and its subtables

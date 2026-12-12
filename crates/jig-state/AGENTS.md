@@ -2,15 +2,15 @@
 
 ## Purpose
 
-`crates/jig-state` owns the append-only repository state under `.agent/state`: run history, repository execution and resource leases, and the summary, diagnosis, archive, and restore maintenance over them.
+`crates/jig-state` owns the append-only repository state under `.agent/state`: run history, repository execution and resource leases, and read-only summaries and diagnostics.
 
 ## Key entrypoints
 
-- `src/lib.rs`: public facade and the `state archive`/`state restore` request types.
-- `src/runs.rs` and `src/runs/`: durable run lifecycle events, folding, cancellation requests, and archiving.
+- `src/lib.rs`: public run and state APIs.
+- `src/runs.rs` and `src/runs/`: durable run lifecycle events, folding, and cancellation requests.
 - `src/jsonl.rs` and `src/jsonl/`: locked and streaming JSONL reads and appends.
 - `src/execution_leases.rs`, `src/resource_leases.rs`: repository execution and resource claims.
-- `src/summary.rs`, `src/diagnostics.rs`, `src/maintenance.rs`: `jig state summary`, `diagnose`, and `restore`.
+- `src/summary.rs` and `src/diagnostics.rs`: `jig state summary` and `jig state diagnose`.
 - `src/cancellation.rs`: cancellation for state collection.
 
 ## Edit here for X
@@ -18,7 +18,6 @@
 - Change run history records or folding: `src/records.rs` and `src/runs.rs`.
 - Change JSONL locking, streaming, or size limits: `src/jsonl.rs`.
 - Change lease semantics: `src/execution_leases.rs` or `src/resource_leases.rs`.
-- Change state summary, diagnosis, archive, or restore: `src/summary.rs`, `src/diagnostics.rs`, `src/runs/archive.rs`, or `src/maintenance.rs`.
 - Change how the CLI presents state commands: `crates/jig/src/cli/state.rs`.
 
 ## Invariants

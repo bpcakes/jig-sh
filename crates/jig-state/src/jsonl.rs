@@ -10,9 +10,10 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use fs4::fs_std::FileExt;
+use serde::Serialize;
 #[cfg(test)]
 use serde::de::DeserializeOwned;
-use serde::{Serialize, de::IgnoredAny};
+#[cfg(test)]
 use tempfile::NamedTempFile;
 
 use crate::cancellation::ensure_status_collection_active;
@@ -49,17 +50,9 @@ impl JsonlRecordTooLarge {
 
 impl std::fmt::Display for JsonlRecordTooLarge {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let recovery = match self.path.file_name().and_then(|name| name.to_str()) {
-            Some("runs.jsonl") => {
-                "run `scripts/jig state diagnose`, then preview `scripts/jig state archive --before <cutoff> --dry-run`"
-            }
-            _ => {
-                "run `scripts/jig state diagnose`; this stream has no automatic compaction command"
-            }
-        };
         write!(
             formatter,
-            "JSONL record at byte {} in {} exceeds the {}-byte record read limit; {recovery}",
+            "JSONL record at byte {} in {} exceeds the {}-byte record read limit; run `scripts/jig state diagnose`",
             self.start_offset,
             self.path.display(),
             self.limit
@@ -78,25 +71,6 @@ pub struct JsonlScanStats {
     pub(super) max_line_bytes: u64,
     pub(super) max_line_number: Option<u64>,
     pub(super) unterminated_final_record: bool,
-}
-
-#[derive(Debug)]
-pub(super) enum RawJsonlRewrite {
-    Keep,
-    // The migration rewriter contract includes replacement even when a build
-    // happens to contain only retain/drop maintenance callers.
-    #[allow(dead_code)]
-    Replace(Vec<u8>),
-    Drop,
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(super) struct JsonlRewriteStats {
-    pub(super) input: JsonlScanStats,
-    pub(super) output: JsonlScanStats,
-    pub(super) kept_records: u64,
-    pub(super) replaced_records: u64,
-    pub(super) dropped_records: u64,
 }
 
 pub(super) fn append_jsonl<T: Serialize>(path: &Path, value: &T) -> Result<()> {
@@ -149,136 +123,7 @@ pub(super) fn write_jsonl_locked<T: Serialize>(
     Ok(())
 }
 
-pub(super) fn rewrite_jsonl_raw_locked(
-    _guard: &JsonlWriteGuard,
-    path: &Path,
-    cancelled: &dyn Fn() -> bool,
-    mut transform: impl FnMut(RawJsonlRecord<'_>) -> Result<RawJsonlRewrite>,
-    validate: impl FnOnce(&Path) -> Result<()>,
-) -> Result<JsonlRewriteStats> {
-    ensure_state_read_active(cancelled)?;
-    let metadata = match fs::metadata(path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Ok(JsonlRewriteStats::default());
-        }
-        Err(error) => {
-            return Err(error).with_context(|| format!("Failed to inspect {}", path.display()));
-        }
-    };
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let source = File::open(path)
-        .with_context(|| format!("Failed to open {} for locked rewrite", path.display()))?;
-    let mut temp = NamedTempFile::new_in(parent)
-        .with_context(|| format!("Failed to create temp file in {}", parent.display()))?;
-    let mut kept_records = 0u64;
-    let mut replaced_records = 0u64;
-    let mut dropped_records = 0u64;
-
-    let input = scan_jsonl_reader_all(
-        BufReader::with_capacity(JSONL_READ_CHUNK, source),
-        path,
-        cancelled,
-        &mut |record, blank| {
-            if blank {
-                temp.as_file_mut().write_all(record.bytes)?;
-                if record.terminated {
-                    temp.as_file_mut().write_all(b"\n")?;
-                }
-                return Ok(());
-            }
-
-            serde_json::from_slice::<IgnoredAny>(record.bytes).with_context(|| {
-                format!(
-                    "Failed to parse source JSONL record {} in {}",
-                    record.line_number,
-                    path.display()
-                )
-            })?;
-            match transform(record)? {
-                RawJsonlRewrite::Keep => {
-                    temp.as_file_mut().write_all(record.bytes)?;
-                    if record.terminated {
-                        temp.as_file_mut().write_all(b"\n")?;
-                    }
-                    kept_records += 1;
-                }
-                RawJsonlRewrite::Replace(bytes) => {
-                    validate_replacement_record(&bytes, record.line_number, path)?;
-                    temp.as_file_mut().write_all(&bytes)?;
-                    if record.terminated {
-                        temp.as_file_mut().write_all(b"\n")?;
-                    }
-                    replaced_records += 1;
-                }
-                RawJsonlRewrite::Drop => {
-                    dropped_records += 1;
-                }
-            }
-            Ok(())
-        },
-    )?;
-    if input.unterminated_final_record {
-        bail!(
-            "Refusing to rewrite {} because its final JSONL record is not newline-terminated",
-            path.display()
-        );
-    }
-
-    temp.as_file_mut().flush()?;
-    temp.as_file().set_permissions(metadata.permissions())?;
-    temp.as_file_mut().sync_all()?;
-    let output_file = File::open(temp.path()).with_context(|| {
-        format!(
-            "Failed to reopen rewritten JSONL stream {}",
-            temp.path().display()
-        )
-    })?;
-    let output = scan_jsonl_file(&output_file, temp.path(), cancelled, &mut |record| {
-        serde_json::from_slice::<IgnoredAny>(record.bytes).with_context(|| {
-            format!(
-                "Failed to validate rewritten JSONL record {} in {}",
-                record.line_number,
-                path.display()
-            )
-        })?;
-        Ok(())
-    })?;
-    validate(temp.path())
-        .with_context(|| format!("Rewritten JSONL validation failed for {}", path.display()))?;
-    ensure_state_read_active(cancelled)?;
-    temp.persist(path)
-        .map_err(|error| error.error)
-        .with_context(|| format!("Failed to replace {}", path.display()))?;
-    sync_parent_directory(parent)?;
-
-    Ok(JsonlRewriteStats {
-        input,
-        output,
-        kept_records,
-        replaced_records,
-        dropped_records,
-    })
-}
-
-fn validate_replacement_record(bytes: &[u8], line_number: u64, path: &Path) -> Result<()> {
-    if bytes.contains(&b'\n') {
-        anyhow::bail!(
-            "Replacement for JSONL record {} in {} contains a newline",
-            line_number,
-            path.display()
-        );
-    }
-    if bytes.iter().all(u8::is_ascii_whitespace) {
-        anyhow::bail!(
-            "Replacement for JSONL record {} in {} is blank",
-            line_number,
-            path.display()
-        );
-    }
-    Ok(())
-}
-
+#[cfg(test)]
 fn sync_parent_directory(parent: &Path) -> Result<()> {
     #[cfg(unix)]
     {
@@ -611,25 +456,6 @@ pub(super) fn try_scan_jsonl_raw_from(
         );
     }
     Ok(Some((start + stats.file_bytes, stats)))
-}
-
-pub(super) fn scan_jsonl_raw_locked(
-    _guard: &JsonlWriteGuard,
-    path: &Path,
-    cancelled: &dyn Fn() -> bool,
-    mut visitor: impl FnMut(RawJsonlRecord<'_>) -> Result<()>,
-) -> Result<JsonlScanStats> {
-    let file = match File::open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Ok(JsonlScanStats::default());
-        }
-        Err(error) => {
-            return Err(error)
-                .with_context(|| format!("Failed to open {} for locked scan", path.display()));
-        }
-    };
-    scan_jsonl_file(&file, path, cancelled, &mut visitor)
 }
 
 mod read_access;

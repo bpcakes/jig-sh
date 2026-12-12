@@ -295,7 +295,7 @@ fn update_recopy_seeds_then_preserves_authored_file_budget_policy() {
 }
 
 #[test]
-fn update_and_recopy_from_contract_eight_drop_work_and_report_it() {
+fn update_and_recopy_upgrade_from_contract_eight() {
     let _guard = lock_env();
     let temp = tempdir().unwrap();
     let template = materialize_template_git_worktree();
@@ -307,18 +307,14 @@ fn update_and_recopy_from_contract_eight_drop_work_and_report_it() {
         downgrade_to_contract_eight(&repo);
 
         let answers_path = repo.join(".jig.toml");
-        let mut answers = read_answers_toml(&answers_path).unwrap();
-        answers
-            .get_mut("work")
-            .and_then(TomlValue::as_table_mut)
-            .unwrap()
-            .insert(
-                "iteration_profile".into(),
-                TomlValue::String("verify".into()),
-            );
-        write_answers_toml(&answers_path, &answers).unwrap();
 
-        let output = run_update(UpdateOpts {
+        let original = fs::read_to_string(&answers_path).unwrap();
+        fs::write(
+            &answers_path,
+            format!("{original}\n[work]\nreceipt_metadata = [\"beads\"]\n"),
+        )
+        .unwrap();
+        run_update(UpdateOpts {
             path: repo.clone(),
             template: None,
             template_mode: None,
@@ -337,25 +333,11 @@ fn update_and_recopy_from_contract_eight_drop_work_and_report_it() {
             updated.get("work").is_none(),
             "[work] survived recopy={recopy}"
         );
+        assert!(updated["repository"].get("tracker").is_none());
         let ctx = jig_context::RepoContext::load_from_root(repo.clone()).unwrap();
         assert_eq!(ctx.contract_version(), 9);
         let launcher = fs::read_to_string(repo.join("scripts/jig")).unwrap();
         assert!(launcher.contains("CONTRACT_VERSION=\"9\""), "{launcher}");
-        let warnings = output["warnings"].as_array().unwrap();
-        assert!(
-            warnings
-                .iter()
-                .any(|warning| warning.as_str().unwrap().starts_with(
-                    "Retired [work] settings are dropped from .jig.toml: `iteration_profile`."
-                )),
-            "{warnings:#?}"
-        );
-        assert!(
-            warnings
-                .iter()
-                .all(|warning| !warning.as_str().unwrap().contains("`verify`")),
-            "{warnings:#?}"
-        );
     }
 }
 
@@ -458,7 +440,7 @@ fn update_recopy_preserves_authored_file_budget_action_alias_and_profile_removal
 
         let reloaded = RenderAnswers::from_answers_file(&answers_path).unwrap();
         let context = RepoContext::load_from(&repo).unwrap();
-        let generated_gates = crate::gate_preview::generated_gates(&context, &reloaded).unwrap();
+        let generated_gates = crate::gate_preview::generated_gates(&context, &reloaded);
         assert_eq!(
             generated_gates
                 .iter()

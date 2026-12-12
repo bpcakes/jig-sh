@@ -87,4 +87,3 @@ mod commands;
 mod contract;
 mod runtime;
 mod strict_config;
-mod tracker_authority;

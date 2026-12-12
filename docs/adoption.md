@@ -185,16 +185,12 @@ If an older repository selected its schema output with the ambient
 the environment variable so the committed configuration and gate scope cannot
 diverge by machine.
 
-Current adoption and refresh render contract v9. They remove the entire `[work]`
-section, including project-owned gates and their `required` or `reuse` policy,
-and report dropped authored settings in the preview or update warnings. Legacy
-`receipt_metadata = ["beads"]` moves to `[repository] tracker = "beads"`.
-Review those warnings and express required checks in repository actions and
-profiles before applying the refresh. A pinned template that still renders an
-earlier contract retains the legacy tracker representation and reconciles its
-supported authored checks and gates. On contracts v2–v5, those declarations still
-select the default checks. Their former gate-reconciliation guarantees do not
-apply to a refresh to v9.
+Current adoption and refresh render contract v9. Before upgrading a repository
+with a `[work]` table, record any checks it selected and remove the table and
+its subtables. Express required checks in repository actions and profiles.
+To exclude Beads tracker state from source identity, set
+`tracker = "beads"` in the v9 `[repository]` table. Refresh does not migrate
+settings from an old `[work]` table.
 
 Removing a configured frontend app retires only that app's exact unchanged
 generated command entries; modified same-key commands remain project-owned.
