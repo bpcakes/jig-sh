@@ -57,13 +57,6 @@ test-group = 'vault-tui-local'
 threads-required = "num-test-threads"
 
 [[profile.local.overrides]]
-# Keep the install worker's signal and lock handoff deadlines independent
-# of other Node process trees. This must precede the broader frontend group.
-filter = 'package(=jig-bootstrap) & test(=tests::frontend_adoption::install_locking::generated_web_install_worker_survives_parent_sigkill_without_overlapping_install)'
-test-group = 'process-signals'
-threads-required = "num-test-threads"
-
-[[profile.local.overrides]]
 # Scale isolated generated-frontend fixtures with the machine up to an
 # evidence-backed 16-process ceiling. Beyond that, nested shell/Node process
 # trees contend with timing-sensitive core tests even on a 64-thread host.
