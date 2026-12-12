@@ -3,7 +3,9 @@
 use ratatui::text::Span;
 use unicode_width::UnicodeWidthStr;
 
-use super::{GAP, HomeLine, MAX_METER, METER_SUFFIX, MIN_METER, PREFIX_WIDTH, WindowLine};
+use super::{
+    GAP, HomeLine, MAX_METER, METER_SUFFIX, MIN_METER, PREFIX_WIDTH, USED_LABEL_WIDTH, WindowLine,
+};
 use crate::render::{
     View,
     meter::{Bar, Look, meter, used_label},
@@ -40,14 +42,19 @@ impl Columns {
             .map(UnicodeWidthStr::width)
             .max()
             .unwrap_or_default();
-        let quota = balance
-            .max(MIN_METER + METER_SUFFIX)
+        // Keep the measured balance and a readable status. Give the
+        // account its space before expanding meters or the pace wording.
+        let minimum = balance
+            .max(USED_LABEL_WIDTH)
             .min(available.saturating_sub(MIN_IDENTITY + MIN_OUTCOME) / slots);
-        let remaining = available.saturating_sub(quota * slots);
-        let reserved = outcome.min(remaining.saturating_sub(MIN_IDENTITY));
-        let identity = identity.min(remaining - reserved);
-        let extra = (remaining - identity - reserved) / slots;
-        let quota = quota + extra.min((MAX_METER + METER_SUFFIX).saturating_sub(quota));
+        let identity = identity.min(available.saturating_sub(minimum * slots + MIN_OUTCOME));
+        let remaining = available - identity;
+        // A shorter meter still shows the recorded usage. Expand the pace
+        // wording when it fits alongside at least half the usual meter.
+        let preferred = minimum.max(METER_SUFFIX + MIN_METER / 2);
+        let room = remaining.saturating_sub(preferred * slots).max(MIN_OUTCOME);
+        let reserved = outcome.min(room).min(remaining - minimum * slots);
+        let quota = ((remaining - reserved) / slots).min(minimum.max(MAX_METER + METER_SUFFIX));
         Self {
             identity,
             label,
@@ -97,7 +104,10 @@ pub(super) fn window_spans(
         .clone()
         .unwrap_or_else(|| used_label(window.gauge));
     let meter_width = width.saturating_sub(quota.width() + 1);
-    if window.count_label.is_some() && (window.gauge.used.is_none() || meter_width < MIN_METER) {
+    if width <= quota.width()
+        || (window.count_label.is_some()
+            && (window.gauge.used.is_none() || meter_width < MIN_METER))
+    {
         spans.push(Span::styled(
             pad(&truncate(&quota, width), width),
             home.text_style(view),

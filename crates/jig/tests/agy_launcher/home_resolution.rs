@@ -88,18 +88,26 @@ fn only_the_native_directory_route_can_substitute_the_default() {
 }
 
 #[test]
-fn a_dangling_profile_that_returns_during_version_check_invalidates_resume() {
-    for (name, saved) in [
-        (".gemini", "saved"),
-        (".gemini-mirror", "saved"),
-        (".config/agy-profiles/mirror", "saved"),
-        (".config/agy-profiles", "saved/mirror"),
+fn a_profile_that_becomes_available_during_version_check_invalidates_resume() {
+    for (name, saved, file_target) in [
+        (".gemini", "saved", false),
+        (".gemini-mirror", "saved", false),
+        (".config/agy-profiles/mirror", "saved", false),
+        (".config/agy-profiles", "saved/mirror", false),
+        (".config/agy-profiles/mirror", "saved", true),
+        (".gemini-mirror", "saved", true),
     ] {
         let temp = support::tempdir().unwrap();
         let root = temp.path();
         let route = root.join(name);
         fs::create_dir_all(route.parent().unwrap()).unwrap();
         symlink(root.join("offline"), &route).unwrap();
+        if file_target {
+            fs::write(root.join("offline"), b"ordinary file").unwrap();
+            let listing = report(jig(root).args(["homes", "--json"]).output().unwrap());
+            assert_eq!(listing["outcome"], "complete");
+            assert_eq!(listing["warnings"], json!([]));
+        }
         for (dir, extension) in [(".gemini-work", "db"), (saved, "pb")] {
             let store = root.join(dir).join("antigravity-cli/conversations");
             fs::create_dir_all(&store).unwrap();
@@ -109,7 +117,10 @@ fn a_dangling_profile_that_returns_during_version_check_invalidates_resume() {
             root,
             r#"#!/bin/sh
 if [ "$1" = --version ]; then
-  if [ -n "$EXAMPLE_RESTORE" ]; then mv saved offline || exit 1; fi
+  if [ -n "$EXAMPLE_RESTORE" ]; then
+    if [ -f offline ]; then mv offline prior-file || exit 1; fi
+    mv saved offline || exit 1
+  fi
   echo 1.5.26
 else
   touch launched

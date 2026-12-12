@@ -87,12 +87,14 @@ impl RateLimitWindow {
     }
 
     pub(super) fn projection_at(&self, now: u64) -> WindowProjection {
+        // Exhaustion is already measured, even when a malformed reset
+        // prevents any estimate of future usage.
+        if self.valid_used_percent().is_some_and(|used| used >= 100.0) {
+            return WindowProjection::Exhausted;
+        }
         let Some(used) = self.usage_for_projection() else {
             return WindowProjection::Unavailable;
         };
-        if used >= 100.0 {
-            return WindowProjection::Exhausted;
-        }
         let Some((duration, elapsed_fraction)) = self.timing_at(now) else {
             return WindowProjection::Unavailable;
         };

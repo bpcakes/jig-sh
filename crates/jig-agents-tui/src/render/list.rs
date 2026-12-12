@@ -22,8 +22,8 @@ const PREFIX_WIDTH: usize = 4;
 const GAP: usize = 2;
 const MIN_METER: usize = 8;
 const MAX_METER: usize = 24;
-/// A space and the four-cell used percentage beside a meter.
-const METER_SUFFIX: usize = 1 + 4;
+const USED_LABEL_WIDTH: usize = 4;
+const METER_SUFFIX: usize = 1 + USED_LABEL_WIDTH;
 
 /// One home's list content, shared by every list style.
 struct HomeLine {

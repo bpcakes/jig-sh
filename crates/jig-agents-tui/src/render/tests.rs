@@ -261,7 +261,7 @@ fn render(app: &App, width: u16, height: u16, now: u64) -> Terminal<TestBackend>
 fn every_list_style_shows_whole_usage_and_names_the_projected_window() {
     const NOW: u64 = 1_800_000_000;
     let app = claude_app(NOW);
-    for width in [50, 80, 104, 130, 170] {
+    for width in [50, 60, 80, 104, 130, 170] {
         let screen = render(&app, width, 40, NOW).backend().to_string();
         // The fleet panel above the list closes with its own border.
         let list = screen
@@ -280,8 +280,43 @@ fn every_list_style_shows_whole_usage_and_names_the_projected_window() {
             assert!(list.contains(projection), "{width}: {screen}");
         }
         for account in ["person0@example.com", "person3@example.com"] {
-            assert!(screen.contains(account), "{width}: {screen}");
+            assert!(list.contains(account), "{width}: {screen}");
         }
+    }
+}
+
+#[test]
+fn malformed_reset_cannot_hide_observed_claude_exhaustion() {
+    const NOW: u64 = 1_800_000_000;
+    for used in [100, 110] {
+        let mut app = claude_app(NOW);
+        app.apply_update_at(crate::HomeUpdate {
+            index: 0,
+            details: serde_json::json!({
+                "account":{"type":"claude.ai","email":"person@example.com"},
+                "status":"authenticated",
+                "rate_limits":[{
+                    "id":"claude",
+                    "primary":{"used_percent":used,"duration_minutes":300,"resets_at":null,"invalid":true},
+                    "secondary":{"used_percent":10,"duration_minutes":10080,"resets_at":NOW + 302400}
+                }]
+            }),
+        }, NOW);
+        let assessment = app.rows[0].usage_snapshot_assessment_at(NOW);
+        assert!(
+            matches!(
+                assessment.projection(),
+                Projection::Exhausted {
+                    role: crate::usage::WindowRole::FiveHour,
+                    ..
+                }
+            ),
+            "{assessment:?}"
+        );
+        assert!(assessment.recommendation().is_none());
+        let screen = render(&app, 120, 40, NOW).backend().to_string();
+        assert!(screen.contains("5h exhausted"), "{screen}");
+        assert!(screen.contains("reset unknown · partial data"), "{screen}");
     }
 }
 

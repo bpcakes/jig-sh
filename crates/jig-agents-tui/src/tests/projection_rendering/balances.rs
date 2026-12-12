@@ -5,6 +5,37 @@ use crate::tests::{app, homes, projected_update, ready_update};
 use crate::{model::Projection, render};
 
 #[test]
+fn two_line_table_preserves_distinct_accounts_before_extra_pace_text() {
+    const NOW: u64 = 2_000_000_000;
+    for emails in [
+        ["person@example.com", "person@example.net"],
+        [
+            "first.last.testing@example.com",
+            "first.last.testing@example.net",
+        ],
+    ] {
+        let mut app = app(homes());
+        for (index, email) in emails.iter().enumerate() {
+            let mut update = projected_update(index, 25.0, 10080, 0.5, NOW);
+            update.details["account"]["email"] = json!(email);
+            app.apply_update_at(update, NOW);
+        }
+        for width in [60, 61, 64, 80, 103] {
+            let mut terminal = Terminal::new(TestBackend::new(width, 12)).unwrap();
+            terminal
+                .draw(|frame| render::draw_at(frame, &app, NOW))
+                .unwrap();
+            let screen = terminal.backend().to_string();
+            for email in emails {
+                assert!(screen.contains(email), "{width}: {screen}");
+            }
+            assert_eq!(screen.matches("25%").count(), 2, "{width}: {screen}");
+            assert_eq!(screen.matches("~50% left").count(), 2, "{width}: {screen}");
+        }
+    }
+}
+
+#[test]
 fn an_invalid_window_keeps_the_other_balance_visible_without_a_recommendation() {
     const NOW: u64 = 2_000_000_000;
     let mut app = app(homes());

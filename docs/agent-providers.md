@@ -58,9 +58,10 @@ mounts can expose different children under the same directory.
 Listing and quota inspection count each file-login directory once by device
 and inode. Conversation lookup searches every route. It groups matches by
 login and the identities of the current and legacy files for the requested
-UUID. Revalidation covers aliases, missing conversation files and unresolved
-profile links. A known absence must still hold when lookup returns and again
-before handoff.
+UUID. Revalidation covers aliases, missing conversation files and every
+candidate that failed to resolve to a directory, including links to regular
+files. A known absence must still hold when lookup returns and again before
+handoff.
 
 Inspection sources emit secret-free normalized account/usage updates indexed by
 original discovery order. They must poll cancellation and retire all owned child
@@ -87,7 +88,8 @@ unknown.
 Validate the pool and window identities before interpreting individual readings.
 Keep independent balances visible when one reading fails. An invalid window
 carries `invalid: true`, makes the report partial and disqualifies the home
-from automatic selection. The picker omits that window from projections.
+from automatic selection. The picker skips estimates for that window. A
+measured usage of 100% or more still establishes exhaustion.
 
 The picker lives in `jig-agents-tui`, which was published as `jig-codex-tui`
 through v0.7.2. Integrations use `select_provider_with_cancellation`, which

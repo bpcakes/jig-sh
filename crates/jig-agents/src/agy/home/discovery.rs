@@ -23,11 +23,19 @@ pub(in crate::agy) struct Homes {
 
 struct Unavailable {
     path: PathBuf,
-    // The optional profiles directory may be absent without a warning.
+    // Non-directories and the absent optional profiles directory are
+    // negative observations for lookup, even though neither warrants a warning.
     warning: Option<io::Error>,
 }
 
 impl Homes {
+    fn record_absence(&mut self, path: PathBuf) {
+        self.unavailable.push(Unavailable {
+            path,
+            warning: None,
+        });
+    }
+
     fn warn(&mut self, path: &Path, error: io::Error) {
         self.unavailable.push(Unavailable {
             path: path.to_owned(),
@@ -122,10 +130,7 @@ pub(super) fn discover_in(root: &Path, cancelled: &(dyn Fn() -> bool + Sync)) ->
                 }
             }
             Err(e) if !conventional && e.kind() == ErrorKind::NotFound => {
-                homes.unavailable.push(Unavailable {
-                    path: parent.to_owned(),
-                    warning: None,
-                });
+                homes.record_absence(parent.to_owned());
             }
             Err(e) => homes.warn(parent, e),
         }
@@ -137,7 +142,10 @@ pub(super) fn discover_in(root: &Path, cancelled: &(dyn Fn() -> bool + Sync)) ->
         check()?;
         match fs::metadata(&path) {
             Ok(meta) if meta.is_dir() => {}
-            Ok(_) => continue,
+            Ok(_) => {
+                homes.record_absence(path);
+                continue;
+            }
             Err(error) => {
                 homes.warn(&path, error);
                 continue;
