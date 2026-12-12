@@ -81,11 +81,13 @@ The root/member Cargo manifests, root `clippy.toml`, seed source, member `AGENTS
 After init, run:
 
 ```sh
-scripts/jig setup
+scripts/jig doctor
+scripts/jig bootstrap
+scripts/jig check contract
 scripts/jig check test
 ```
 
-Setup creates `Cargo.lock`; commit it for either preset so locked checks and CI use the same dependency resolution.
+Bootstrap creates `Cargo.lock`; commit it for either preset so locked checks and CI use the same dependency resolution.
 
 Unreleased binaries render from checked-in embedded project and scaffold snapshots when `--template` is omitted. Template maintainers must refresh both generated snapshot sources with `JIG_REFRESH_EMBEDDED_TEMPLATE_SNAPSHOT=1 cargo check -p jig-bootstrap` after changing either template tree; do not edit the generated snapshot copies independently. Release builds package those snapshots, and acceptance tests compare their raw files and rendered Rust-only output with live template rendering.
 
@@ -152,7 +154,7 @@ Generated Go repositories use the root `go.mod` as their Go toolchain authority.
 - `schema_dump_enabled`: when `true` and `sqlx_enabled` is also `true`, the template renders schema dump and schema freshness commands; when SQLx is disabled, this is rendered as `false`. New init/adopt answers reject explicitly setting this to `true` while SQLx is disabled; `jig update --recopy` normalizes legacy SQLx-disabled configs back to `false`.
 - `schema_dump_command`: command behind `scripts/jig sqlx schema dump` when `sqlx_enabled` and `schema_dump_enabled` are both `true`
 - `sqlx_check_command`: command behind `scripts/jig check sqlx` when `sqlx_enabled` is `true`
-- `bootstrap_command`: implementation behind `scripts/jig bootstrap`; `scripts/jig setup` invokes it between an initial doctor pass and minimum agent/contract verification. The generated harness-only default runs `cargo fetch` only when a root `Cargo.toml` exists, otherwise exits 0 with a stdout note. Generated package `bootstrap` scripts call the same Jig command. Rust bootstrap fetches Cargo dependencies and installs frontend dependencies. Go bootstrap tidies modules, installs frontend dependencies, and prepares sqlc/API client code from local schemas. Neither generated bootstrap requires application database/provider credentials or initializes a database. Database initialization is explicit: run `bash scripts/setup-database.sh` (or the package `database:setup` script) after exporting a nonempty `DATABASE_URL` or configuring the backend `.env`. An empty or unrelated `.env` fails before starting the application. The script creates or reuses the database and applies SQLx or Goose migrations using the configured role's existing authority; it never creates roles or grants permissions. `test:postgres` independently proves migrations and generated queries against a disposable database. These commands and scripts are project-owned after init, so update/recopy preserve overrides; existing projects can move database initialization out of their authored bootstrap command explicitly. See [migrating existing database bootstrap commands](developer-ux.md#migrating-existing-database-bootstrap-commands) for the upgrade steps. If a root `Cargo.toml` exists, Cargo errors are surfaced instead of skipped.
+- `bootstrap_command`: implementation behind `scripts/jig bootstrap`. The generated harness-only default runs `cargo fetch` only when a root `Cargo.toml` exists, otherwise exits 0 with a stdout note. Generated package `bootstrap` scripts call the same Jig command. Rust bootstrap fetches Cargo dependencies and installs frontend dependencies. Go bootstrap tidies modules, installs frontend dependencies, and prepares sqlc/API client code from local schemas. Neither generated bootstrap requires application database/provider credentials or initializes a database. Database initialization is explicit: run `bash scripts/setup-database.sh` (or the package `database:setup` script) after exporting a nonempty `DATABASE_URL` or configuring the backend `.env`. An empty or unrelated `.env` fails before starting the application. The script creates or reuses the database and applies SQLx or Goose migrations using the configured role's existing authority; it never creates roles or grants permissions. `test:postgres` independently proves migrations and generated queries against a disposable database. These commands and scripts are project-owned after init, so update/recopy preserve overrides; existing projects can move database initialization out of their authored bootstrap command explicitly. See [migrating existing database bootstrap commands](developer-ux.md#migrating-existing-database-bootstrap-commands) for the upgrade steps. If a root `Cargo.toml` exists, Cargo errors are surfaced instead of skipped.
 - `dev_command`: legacy project-owned dev command preserved only for older renders; `scripts/jig dev` uses `[dev]` and `[[dev.apps]]`
 - `rust_fmt_check_command`: implementation behind `scripts/jig check fmt`; the generated default exits 0 with a stdout note when no root `Cargo.toml` exists, and otherwise surfaces Cargo errors
 - `rust_clippy_command`: implementation behind `scripts/jig check clippy`; the generated default exits 0 with a stdout note when no root `Cargo.toml` exists, and otherwise surfaces Cargo errors
@@ -1411,8 +1413,7 @@ run-journal restore refuses while any current run is nonterminal or any current
 run worker still holds its lease; an identical checksum no-op remains safe.
 Existing legacy files under
 `.agent/state/archive/` are left untouched and reported by diagnostics.
-`state export receipts` was removed, and the hidden `--include-runs` flag is
-accepted but has no effect.
+`state export receipts` was removed.
 
 Maintenance backups and archives under `.agent/.cache/` are local, ignored
 recovery aids rather than durable or off-machine backups. Copy an artifact to

@@ -25,7 +25,6 @@ mod migration;
 mod proxy;
 mod repository_run;
 mod runtime_dispatch;
-mod setup_run;
 mod sqlx;
 mod state;
 mod status;
@@ -187,12 +186,6 @@ pub(crate) enum CommandKind {
         display_order = root_commands::BOOTSTRAP.display_order
     )]
     Bootstrap,
-    /// Prepare a generated repo for first use and verify its minimum contract.
-    #[command(
-        name = root_commands::SETUP.name,
-        display_order = root_commands::SETUP.display_order
-    )]
-    Setup,
     /// Report repo harness readiness and the next command to fix setup.
     #[command(
         name = root_commands::DOCTOR.name,

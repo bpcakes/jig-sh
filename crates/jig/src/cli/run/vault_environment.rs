@@ -21,7 +21,6 @@ impl CommandKind {
             | Self::Presets
             | Self::Update(_)
             | Self::Bootstrap
-            | Self::Setup
             | Self::Doctor
             | Self::Info(_)
             | Self::Dev(_)
@@ -79,7 +78,6 @@ mod tests {
         &["dev"],
         &["doctor"],
         &["bootstrap"],
-        &["setup"],
         &["claude", "launch", "work"],
         &["claude", "resume", "2f4c6e8a-1b3d-4f5a-8c7e-9d0b1a2c3e4f"],
         &["update", "."],

@@ -26,6 +26,12 @@
 
 ### Removed
 
+- Removed `jig setup`. After a full init or adoption, run `scripts/jig doctor`,
+  bootstrap configured dependencies with `scripts/jig bootstrap`, and verify
+  the harness with `scripts/jig check contract`. For missing Codex marketplaces,
+  `scripts/jig agent doctor` lists the registration commands.
+- Removed the hidden `state archive --include-runs` flag and custom hints for
+  retired check commands. Use `jig state archive --before CUTOFF` to archive runs.
 - Removed `jig loop`, including scheduled Codex tasks and PR repair. Before
   upgrading, disable external dispatch jobs, inspect occurrences and retained
   worktrees with the previous runtime, and remove `[loop]` and its subtables

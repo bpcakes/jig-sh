@@ -96,7 +96,13 @@ fn assert_rust_only_init_report(report: &serde_json::Value, case: RustOnlyAccept
             .filter_map(serde_json::Value::as_str)
             .filter(|step| step.contains("scripts/jig"))
             .collect::<Vec<_>>(),
-        ["scripts/jig setup", "scripts/jig info targets"]
+        [
+            "scripts/jig doctor",
+            "scripts/jig bootstrap",
+            "If doctor reports missing agent tooling, follow the registration steps from scripts/jig agent doctor.",
+            "scripts/jig check contract",
+            "scripts/jig info targets"
+        ]
     );
     assert!(
         report["next_steps"]
@@ -246,8 +252,8 @@ fn assert_rust_only_readme_and_config(destination: &Path, case: RustOnlyAcceptan
     assert_contains_all(
         &readme,
         &[
-            "scripts/jig setup",
-            "Setup creates `Cargo.lock`; commit it",
+            "scripts/jig bootstrap",
+            "Bootstrap creates `Cargo.lock`; commit it",
             "`clippy.toml` sets the project-owned",
             "`cognitive_complexity` nursery lint",
             "`mod_module_files` restriction lint",

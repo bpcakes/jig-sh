@@ -555,7 +555,6 @@ fn parses_state_archive_command() {
         "archive",
         "--before",
         "2026-01-01",
-        "--include-runs",
         "--dry-run",
     ])
     .unwrap();
@@ -676,16 +675,6 @@ fn parses_top_level_doctor_command() {
 
     let rejected = Cli::try_parse_from(["jig", "doctor", "--summary"]);
     assert!(rejected.is_err());
-}
-
-#[test]
-fn parses_top_level_setup_command() {
-    let cli = Cli::try_parse_from(["jig", "setup"]).unwrap();
-    assert!(matches!(cli.command, CommandKind::Setup));
-
-    let with_json = Cli::try_parse_from(["jig", "setup", "--json"]).unwrap();
-    assert!(with_json.json);
-    assert!(matches!(with_json.command, CommandKind::Setup));
 }
 
 #[test]

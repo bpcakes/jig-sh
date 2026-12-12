@@ -588,7 +588,7 @@ fn init_human_summary_includes_scaffold_and_next_steps() {
         ],
         "next_steps": [
             "cd /tmp/repo",
-            "scripts/jig setup"
+            "scripts/jig doctor"
         ]
     }));
 
@@ -609,7 +609,7 @@ fn init_human_summary_includes_scaffold_and_next_steps() {
             "    - SQLx disabled by default until configured.\n",
             "  next steps:\n",
             "    - cd /tmp/repo\n",
-            "    - scripts/jig setup\n",
+            "    - scripts/jig doctor\n",
             "  full report: rerun with --json\n",
         )
     );

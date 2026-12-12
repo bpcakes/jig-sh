@@ -299,7 +299,7 @@ fn command_inventory_without_repo_context_keeps_onboarding_commands_available() 
     for name in ["init", "presets", "adopt", "doctor", "codex", "claude"] {
         assert_eq!(command_by_name(&output, name)["status"], "ready", "{name}");
     }
-    for name in ["update", "bootstrap", "setup", "info", "check"] {
+    for name in ["update", "bootstrap", "info", "check"] {
         assert_command_status(&output, name, "needs_setup", "repo_context_unavailable");
     }
     assert!(
@@ -489,12 +489,6 @@ fn command_inventory_distinguishes_missing_and_invalid_manifest_tools() {
     );
     assert_command_status(
         &missing_output,
-        "setup",
-        "needs_setup",
-        "bootstrap_tool_missing",
-    );
-    assert_command_status(
-        &missing_output,
         "migration",
         "needs_setup",
         "migration_add_tool_missing",
@@ -531,12 +525,6 @@ fn command_inventory_distinguishes_missing_and_invalid_manifest_tools() {
     assert_command_status(
         &invalid_output,
         "bootstrap",
-        "needs_setup",
-        "bootstrap_tool_invalid",
-    );
-    assert_command_status(
-        &invalid_output,
-        "setup",
         "needs_setup",
         "bootstrap_tool_invalid",
     );

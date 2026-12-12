@@ -10,18 +10,15 @@ use super::check::{DoctorCheck, check};
 
 const JOURNAL: &str = ".agent/state/runs.jsonl";
 
-pub(super) fn check_local_history(
-    root: &Path,
-    cancelled: Option<&dyn Fn() -> bool>,
-) -> Option<DoctorCheck> {
+pub(super) fn check_local_history(root: &Path) -> Option<DoctorCheck> {
     // Repositories without Git have no index or ignore policy to migrate.
     // A linked worktree has a .git file instead of a directory.
     if !root.ancestors().any(|path| path.join(".git").exists()) {
         return None;
     }
     let facts = (|| -> Result<(bool, bool)> {
-        let tracked = git_path_matches(root, &["ls-files", "--error-unmatch"], cancelled)?;
-        let ignored = git_path_matches(root, &["check-ignore", "--no-index", "-q"], cancelled)?;
+        let tracked = git_path_matches(root, &["ls-files", "--error-unmatch"])?;
+        let ignored = git_path_matches(root, &["check-ignore", "--no-index", "-q"])?;
         Ok((tracked, ignored))
     })();
     Some(match facts {
@@ -69,11 +66,7 @@ pub(super) fn check_local_history(
     })
 }
 
-fn git_path_matches(
-    root: &Path,
-    args: &[&str],
-    cancelled: Option<&dyn Fn() -> bool>,
-) -> Result<bool> {
+fn git_path_matches(root: &Path, args: &[&str]) -> Result<bool> {
     let mut command = Command::new("git");
     jig_git::scrub_known_repository_git_environment(&mut command);
     command
@@ -84,9 +77,8 @@ fn git_path_matches(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    let output = run_owned_process_tree_with_output(&mut command, Duration::from_secs(5), || {
-        cancelled.is_some_and(|cancelled| cancelled())
-    })?;
+    let output =
+        run_owned_process_tree_with_output(&mut command, Duration::from_secs(5), || false)?;
     match output.status.code() {
         Some(0) => Ok(true),
         Some(1) => Ok(false),
