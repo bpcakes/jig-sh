@@ -912,7 +912,10 @@ case "${1:-}" in
     if [ -f "$INSTALL_COUNT" ]; then count="$(cat "$INSTALL_COUNT")"; fi
     printf '%s\n' "$((count + 1))" > "$INSTALL_COUNT"
     : > "$INSTALL_ACTIVE"
-    sleep 0.25
+    while [ ! -f "$INSTALL_RELEASE" ]; do
+      [ -f "$INSTALL_ACTIVE" ] || exit 1
+      sleep 0.01
+    done
     mkdir -p node_modules/test-package
     printf '%s\n' '{"name":"test-package"}' > node_modules/test-package/package.json
     rm -f "$INSTALL_ACTIVE"
@@ -926,6 +929,7 @@ esac
 
     let install_count = repo.join("install-count");
     let install_active = repo.join("install-active");
+    let install_release = repo.join("install-release");
     let mut path = OsString::from(fake_bin.as_os_str());
     path.push(":");
     path.push(std::env::var_os("PATH").unwrap_or_default());
@@ -937,6 +941,7 @@ esac
             .env("PATH", &path)
             .env("INSTALL_COUNT", &install_count)
             .env("INSTALL_ACTIVE", &install_active)
+            .env("INSTALL_RELEASE", &install_release)
             .env("JIG_WEB_INSTALL_LOCK_UNRESOLVED_ATTEMPTS", "1")
             .env("JIG_WEB_INSTALL_LOCK_POLL_SECONDS", "0.01")
             .stdout(std::process::Stdio::piped())
@@ -944,19 +949,13 @@ esac
         command
     };
 
-    let mut first_command = command();
-    first_command.env("TZ", "Europe/Prague");
-    let first = first_command.spawn().unwrap();
-    for _ in 0..200 {
-        if install_active.exists() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    assert!(install_active.exists(), "first install never became active");
+    let mut first = command().env("TZ", "Europe/Prague").spawn().unwrap();
+    worker::wait_for_marker(&mut first, &install_active);
     let mut second_command = command();
     second_command.env("TZ", "America/Los_Angeles");
-    let second = second_command.spawn().unwrap();
+    let second = worker::start_waiter(second_command, &repo.join("waiting-for-live-owner"));
+    assert!(install_active.is_file());
+    fs::write(&install_release, "release\n").unwrap();
     let first = first.wait_with_output().unwrap();
     let second = second.wait_with_output().unwrap();
     for (name, output) in [("first", first), ("second", second)] {
