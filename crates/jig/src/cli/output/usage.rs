@@ -1,5 +1,5 @@
-use jig_agents_tui::usage::{WindowRole, format_duration, remaining_percent, valid_used_percent};
-use jig_tui::{format_countdown, format_percent, sanitize_text};
+use jig_agents_tui::usage::{Remaining, WindowRole, WindowStatus, format_duration};
+use jig_tui::{format_countdown, sanitize_text};
 
 use super::value_str;
 
@@ -69,31 +69,29 @@ fn format_window_with_duration_role(window: &serde_json::Value) -> String {
 
 pub(in crate::cli) fn format_window(window: &serde_json::Value) -> Option<String> {
     let object = window.as_object()?;
-    let remaining = valid_used_percent(
-        object
-            .get("used_percent")
-            .and_then(serde_json::Value::as_f64),
+    let remaining = Remaining::from_usage(
+        window["used_percent"].as_f64(),
+        window["remaining_amount"].as_i64(),
     )
-    .map(remaining_percent)
-    .map(|remaining| format!("{} left", format_percent(remaining)))
-    .or_else(|| {
-        window["remaining_amount"]
-            .as_i64()
-            .map(|count| format!("{count} left"))
-    })
+    .map(|balance| balance.to_string())
     .unwrap_or_else(|| "remaining unavailable".into());
     let duration = object
         .get("duration_minutes")
         .and_then(serde_json::Value::as_u64)
         .map(format_duration)
         .unwrap_or_else(|| "window ?".into());
-    let reset = object
-        .get("resets_at")
-        .and_then(serde_json::Value::as_i64)
-        .and_then(format_reset)
-        .map(|reset| format!(", resets in {reset}"))
-        .unwrap_or_default();
-    Some(format!("{remaining} ({duration}{reset})"))
+    let status = WindowStatus::from_report(window);
+    let reset = if status.not_started {
+        ", not started".to_owned()
+    } else {
+        window["resets_at"]
+            .as_i64()
+            .and_then(format_reset)
+            .map(|reset| format!(", resets in {reset}"))
+            .unwrap_or_default()
+    };
+    let partial = if status.invalid { ", partial data" } else { "" };
+    Some(format!("{remaining} ({duration}{reset}{partial})"))
 }
 
 fn format_reset(timestamp: i64) -> Option<String> {

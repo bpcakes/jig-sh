@@ -28,12 +28,8 @@ pub(super) fn check_usage(binary: &OsStr, cancelled: &(dyn Fn() -> bool + Sync))
 }
 
 fn installed(binary: &OsStr, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Option<[u32; 3]>> {
-    let mut command = super::native_command(binary);
-    command
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+    let mut command = super::owned_probe(super::native_command(binary));
+    command.arg("--version").stderr(Stdio::null());
     let output =
         run_owned_process_tree_with_output(&mut command, Duration::from_secs(3), cancelled)
             .context("Could not check the agy executable version")?;

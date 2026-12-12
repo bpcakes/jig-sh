@@ -31,7 +31,9 @@ Contract v4 introduced structured runtime identity through `runtime_version`, an
 
 Every `doctor --json` check carries a stable boolean `operator_only`. Operator-only checks are optional setup that needs a human-chosen secret, currently an uninitialized vault whose `vault init` prompts for a new passphrase. A failing operator-only check never becomes `next_issue`, `next_step`, `next_required_step`, or `optional_setup`; its fix is reported in the additive top-level `operator_setup` string, which is `null` when no operator-only check fails. When only operator setup remains, the next-step fields are `null`, so automation should read `operator_setup` and hand that step to the operator rather than running it.
 
-`scripts/jig agy homes --json` returns a version 1 report with `ok`, `command`, `outcome`, `usage_included`, `homes`, `warnings`, and `representation_lossy`. Each home has a display name, path, and the booleans `current` and `default_config` identifying the native default. With `--usage`, each row also includes normalized account status, rate limits, and inspection or usage errors. Unavailable inspections produce a partial report. Each rate-limit bucket represents a model pool, with five-hour and weekly windows in `primary` and `secondary` respectively. Each bucket lists its inactive window IDs in `disabled_windows`. Those windows contribute no headroom. A count-based window includes the integer `remaining_amount`. Its `used_percent` is null when agy supplies only a count. A full, unstarted window reports `started: false` and a null reset.
+`scripts/jig agy homes --json` returns a version 1 report with `ok`, `command`, `outcome`, `usage_included`, `homes`, `warnings`, and `representation_lossy`. `representation_lossy` covers non-UTF-8 paths in both home rows and discovery warnings. Each home has a display name, path, and the booleans `current` and `default_config` identifying the native default. With `--usage`, each row also includes normalized account status, rate limits, and inspection or usage errors. Unavailable inspections produce a partial report. Each rate-limit bucket represents a model pool, with five-hour and weekly windows in `primary` and `secondary` respectively. Each bucket lists its inactive window IDs in `disabled_windows`. Those windows contribute no headroom. A count-based window includes the integer `remaining_amount`. When agy supplies both a fraction and a count, Jig reports both `used_percent` and `remaining_amount`. A count alone leaves `used_percent` null. Only a full window with a reset at the exact Unix epoch reports `started: false` and a null reset.
+
+Jig marks an active Antigravity window with `invalid: true` if both balances are missing or a reading is malformed. The report has `outcome: "partial"` and keeps independently valid fields and windows. A missing reset alone is allowed. Ambiguous pool or window identities produce an `inspection_error` for the home.
 
 `scripts/jig agy launch HOME --dry-run --json` and `scripts/jig agy resume SESSION_ID --dry-run --json` return `schema_version`, `ok`, `command`, `dry_run`, `home`, `default_config`, `agy_bin`, `args`, and `representation_lossy`. The argument array includes the native profile flags for alternate homes and `--conversation ID` for resume. The selection report for `launch --auto --dry-run --json` follows the shared headroom contract. Actual launches pass control and native arguments to agy and reject Jig's `--json`. See [Antigravity homes](configuration.md#antigravity-homes).
 
@@ -66,10 +68,10 @@ nullable `duration_minutes`, nullable `resets_at`). Known utilization is scored
 when duration or reset time is missing or null. Supplied reset times still enforce
 expiry independently of duration; the window-start sanity check applies only when
 both fields are known. Present malformed durations or resets still disqualify the
-home. Claude usage windows with malformed
-fields carry `invalid: true` without echoing raw response data. Valid neighboring
-windows remain available to display; `homes --usage` marks the report `partial`,
-and automatic selection rejects the malformed capacity.
+home. Claude and Antigravity usage windows with malformed fields carry
+`invalid: true` without echoing raw response data. Valid neighboring windows
+remain visible. `homes --usage` marks the report `partial` and automatic
+selection excludes the affected home.
 Candidate reasons are `eligible`, `inspection_unavailable`, `inspection_error`,
 `signed_out`, `usage_unavailable`, `invalid_usage`, `stale_usage`, or `exhausted`.
 These fields do not contain credentials or raw provider responses. Paths remain

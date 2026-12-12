@@ -231,7 +231,10 @@ fn window_lines(
     let quota_stale = window.assessment.quota_is_stale();
     let projection = window.assessment.projection();
     let projection_stale = window.assessment.projection_is_stale();
-    let reset = window.window.reset_label_at(view.now);
+    let mut reset = window.window.reset_label_at(view.now);
+    if window.window.status.invalid {
+        reset.push_str(" · partial data");
+    }
     let pace = |indent: usize| {
         let mut line = snapshot_line(
             "At current pace: ",
@@ -244,10 +247,10 @@ fn window_lines(
         line
     };
     let label = super::pad(&window_name(window), role_width + 2);
-    let used = window.gauge.used.map_or_else(
-        || window.window.usage_amounts(),
-        |used| format!("{} used", format_percent(used)),
-    );
+    let used = match (window.gauge.used, window.window.remaining_amount) {
+        (Some(used), None) => format!("{} used", format_percent(used)),
+        _ => window.window.usage_amounts(),
+    };
     let tail = format!(
         "  {}{used} · {reset}",
         if quota_stale { STALE_PREFIX } else { "" }

@@ -2,7 +2,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use jig_tui::{
     FuzzyMatchScore, PreparedFuzzyText, RankedFuzzyText, best_ranked_fuzzy_match, format_countdown,
-    format_percent, sanitize_text,
+    sanitize_text,
 };
 use serde_json::Value;
 
@@ -14,14 +14,15 @@ mod fleet;
 mod gauge;
 mod inspection;
 mod projection;
+mod window;
 
 pub(crate) use crate::usage::WindowRole;
-use crate::usage::{self, remaining_percent};
 pub(crate) use app::{App, HitAreas, ListRows};
 pub(crate) use fleet::{FleetAssessment, FleetCapacityWindow, FleetOutcome};
 pub(crate) use gauge::{Gauge, WindowView};
 pub(crate) use projection::{Projection, UsageSnapshotAssessment};
 use projection::{UsageSnapshotFreshness, WindowProjection};
+use window::RateLimitWindow;
 
 const UNKNOWN: &str = "-";
 const MIN_PROJECTION_ELAPSED_FRACTION: f64 = 0.1;
@@ -456,126 +457,6 @@ impl RateLimitBucket {
     }
 }
 
-#[derive(Clone, Debug)]
-pub(crate) struct RateLimitWindow {
-    pub(crate) used_percent: Option<f64>,
-    pub(crate) remaining_amount: Option<i64>,
-    pub(crate) duration_minutes: Option<u64>,
-    pub(crate) resets_at: Option<i64>,
-    /// The provider reported that this window has not started: it has no reset yet, and its
-    /// period opens on first use. A missing reset without this report is unknown timing.
-    pub(crate) not_started: bool,
-}
-
-impl RateLimitWindow {
-    fn from_value(value: &Value) -> Option<Self> {
-        value.as_object()?;
-        Some(Self {
-            used_percent: value.get("used_percent").and_then(Value::as_f64),
-            remaining_amount: value.get("remaining_amount").and_then(Value::as_i64),
-            duration_minutes: value.get("duration_minutes").and_then(Value::as_u64),
-            resets_at: value.get("resets_at").and_then(Value::as_i64),
-            not_started: value.get("started").and_then(Value::as_bool) == Some(false),
-        })
-    }
-
-    /// Used and remaining quota, for a line whose label already names the window.
-    pub(crate) fn usage_amounts(&self) -> String {
-        match (self.valid_used_percent(), self.remaining_amount) {
-            (Some(used), _) => format!(
-                "{} used · {} left",
-                format_percent(used),
-                format_percent(remaining_percent(used))
-            ),
-            (_, Some(count)) => format!("{count} left"),
-            _ => "usage unavailable".into(),
-        }
-    }
-
-    pub(crate) fn usage_detail(&self) -> String {
-        format!(
-            "{} · {} window",
-            self.usage_amounts(),
-            format_duration(self.duration_minutes)
-        )
-    }
-
-    pub(crate) fn reset_label_at(&self, now: u64) -> String {
-        let Some(timestamp) = self.resets_at.and_then(|value| u64::try_from(value).ok()) else {
-            return "reset unknown".into();
-        };
-        let Some(remaining) = timestamp
-            .checked_sub(now)
-            .filter(|remaining| *remaining > 0)
-        else {
-            return "reset due".into();
-        };
-        format!("resets in {}", format_countdown(remaining))
-    }
-
-    /// The window's length in seconds and the fraction of it elapsed at `now`,
-    /// when its duration and reset place `now` inside the window.
-    fn timing_at(&self, now: u64) -> Option<(u64, f64)> {
-        let duration = self
-            .duration_minutes
-            .filter(|duration| *duration > 0)
-            .and_then(|duration| duration.checked_mul(60))?;
-        let reset = self.resets_at.and_then(|reset| u64::try_from(reset).ok())?;
-        let start = reset.checked_sub(duration)?;
-        let elapsed = now
-            .checked_sub(start)
-            .filter(|elapsed| *elapsed < duration)?;
-        Some((duration, elapsed as f64 / duration as f64))
-    }
-
-    fn projection_at(&self, now: u64) -> WindowProjection {
-        let Some(used) = self.valid_used_percent() else {
-            return WindowProjection::Unavailable;
-        };
-        if used >= 100.0 {
-            return WindowProjection::Exhausted;
-        }
-        let Some((duration, elapsed_fraction)) = self.timing_at(now) else {
-            return WindowProjection::Unavailable;
-        };
-        // Zero measured usage is immediately actionable: regardless of how
-        // young the window is, it has the full quota headroom the picker is
-        // ranking for. Nonzero burn rates still wait for the warmup threshold.
-        if used == 0.0 {
-            return WindowProjection::Remaining { percent: 100.0 };
-        }
-        if elapsed_fraction < MIN_PROJECTION_ELAPSED_FRACTION {
-            return WindowProjection::Collecting {
-                remaining_percent: 100.0 - used,
-            };
-        }
-
-        let projected_used = used / elapsed_fraction;
-        let score = 100.0 - projected_used;
-        if score >= 0.0 {
-            WindowProjection::Remaining { percent: score }
-        } else {
-            let exhaustion_fraction = elapsed_fraction * (100.0 / used);
-            let seconds = ((1.0 - exhaustion_fraction) * duration as f64)
-                .max(0.0)
-                .round() as u64;
-            WindowProjection::ExhaustsEarly { seconds, score }
-        }
-    }
-
-    fn subscription_role(&self) -> Option<WindowRole> {
-        WindowRole::for_subscription(self.duration_minutes)
-    }
-
-    fn valid_used_percent(&self) -> Option<f64> {
-        usage::valid_used_percent(self.used_percent)
-    }
-
-    fn has_usage_sample(&self) -> bool {
-        self.valid_used_percent().is_some() || self.remaining_amount.is_some()
-    }
-}
-
 pub(crate) fn unix_timestamp_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -602,12 +483,6 @@ fn optional_text(value: &Value, key: &str) -> Option<String> {
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
-}
-
-fn format_duration(minutes: Option<u64>) -> String {
-    minutes
-        .map(usage::format_duration)
-        .unwrap_or_else(|| "?".into())
 }
 
 fn sanitize_value(value: &mut Value) {

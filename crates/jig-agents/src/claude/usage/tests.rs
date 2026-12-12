@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use super::{account, credentials, http, inspected, normalize};
+use super::{account, credentials, http, inspected, inspection_is_partial, normalize};
 
 #[test]
 fn subscription_windows_are_normalized_without_forwarding_unrelated_fields() {
@@ -47,7 +47,7 @@ fn missing_and_malformed_limits_are_unavailable_instead_of_zero() {
         json!({"five_hour":{"utilization":10},"seven_day":{"utilization":"10"}}),
     ] {
         let limits = json!(normalize::limits(&value).unwrap());
-        assert!(normalize::is_partial(&limits));
+        assert!(inspection_is_partial(&json!({"rate_limits": limits})));
         let window = if limits[0]["secondary"].is_null() {
             &limits[0]["primary"]
         } else {
@@ -129,7 +129,7 @@ fn malformed_scoped_limits_preserve_valid_usage_and_mark_unknown_capacity() {
         assert_eq!(limits[0]["primary"]["used_percent"], 25.0);
         assert_eq!(limits[1]["primary"]["invalid"], true);
         assert!(limits[1]["primary"]["used_percent"].is_null());
-        assert!(normalize::is_partial(&limits));
+        assert!(inspection_is_partial(&json!({"rate_limits": limits})));
         let report = inspected(&credential, None, Ok(limits.as_array().unwrap().clone()));
         assert_eq!(report["rate_limits"][0]["primary"]["used_percent"], 25.0);
         assert!(report["usage_error"].is_null());

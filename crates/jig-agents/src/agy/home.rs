@@ -1,37 +1,55 @@
-use std::collections::HashSet;
 use std::ffi::OsString;
-use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, OnceLock};
 
+use anyhow::{Context, Result};
 use cap_fs_ext::MetadataExt;
 use cap_std::fs::Dir;
-
-use anyhow::{Context, Result};
 use jig_tui::sanitize_text;
 
 use super::{Agy, native_command};
 use crate::agent_provider::AgentProvider;
-use crate::home_paths::{
-    canonical_key, expand_tilde_path, home_name, is_bare_home_name, prefixed_home,
-};
+use crate::home_paths::{canonical_key, expand_tilde_path, is_bare_home_name, prefixed_home};
 
+mod discovery;
 mod routing;
+
+pub(super) use discovery::discover;
 
 pub(super) const APP_DIR: &str = "antigravity-cli";
 pub(super) const FILE_STORAGE: &str = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
 const PROFILES_DIR: &str = "agy-profiles";
 const CONVENTIONAL_PREFIX: &str = "gemini-";
 
+/// The exact selector and login chosen before opening the directory.
+#[derive(Clone)]
+enum Route {
+    Native(PathBuf),
+    File(PathBuf),
+}
+
+impl Route {
+    fn path(&self) -> &Path {
+        match self {
+            Self::Native(path) | Self::File(path) => path,
+        }
+    }
+}
+
+/// A native login remains distinct from every file login, even at the same root.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(super) enum LoginId {
+    Native,
+    File(u64, u64),
+}
+
 #[derive(Clone)]
 pub struct Home {
-    /// Path spelling that selects this login mode when passed back to Jig.
-    pub(super) path: PathBuf,
+    route: Route,
     /// Directory selected at discovery. File logins pass it directly to agy.
     pub(super) target: PathBuf,
-    pub(super) native: bool,
     /// Set only when local conversation lookup selected this home for resume.
     pub(super) resolved_session: Option<Arc<super::resume::ResolvedSession>>,
     // Keep an open handle so a removed directory's identity cannot be recycled.
@@ -56,9 +74,17 @@ impl Directory {
 }
 
 impl Home {
+    pub(super) fn path(&self) -> &Path {
+        self.route.path()
+    }
+
+    pub(super) fn is_native(&self) -> bool {
+        matches!(self.route, Route::Native(_))
+    }
+
     pub(super) fn command(&self) -> Command {
         let mut command = native_command(&Agy::METADATA.executable());
-        if !self.native {
+        if !self.is_native() {
             let mut root = OsString::from("--gemini_dir=");
             root.push(&self.target);
             command
@@ -69,31 +95,40 @@ impl Home {
         command
     }
 
-    fn observe(path: &Path, native: bool) -> io::Result<Self> {
-        let (target, dir) = open_home(path, native)?;
+    fn observe(route: Route) -> io::Result<Self> {
+        let (target, dir) = open_home(&route)?;
         // agy treats backslashes as separators even on Unix. The native
         // default uses HOME's spelling, while --gemini_dir uses the target.
-        let route = if native { path } else { &target };
-        if cfg!(unix) && route.as_os_str().as_encoded_bytes().contains(&b'\\') {
+        let argument = match &route {
+            Route::Native(path) => path,
+            Route::File(_) => &target,
+        };
+        if cfg!(unix) && argument.as_os_str().as_encoded_bytes().contains(&b'\\') {
             return Err(io::Error::new(
                 ErrorKind::InvalidInput,
                 "Antigravity interprets backslashes in profile paths as directory separators",
             ));
         }
         Ok(Self {
-            path: path.to_owned(),
-            native,
+            route,
             target,
             resolved_session: None,
             directory: Arc::new(dir.map(OnceLock::from).unwrap_or_default()),
         })
     }
 
-    fn file_login_identity(&self) -> (u64, u64) {
-        self.directory
-            .get()
-            .expect("file logins require an existing directory")
-            .identity
+    pub(super) fn login_id(&self) -> LoginId {
+        match self.route {
+            Route::Native(_) => LoginId::Native,
+            Route::File(_) => {
+                let (dev, ino) = self
+                    .directory
+                    .get()
+                    .expect("file logins require an existing directory")
+                    .identity;
+                LoginId::File(dev, ino)
+            }
+        }
     }
 
     pub(super) fn validate(&self) -> Result<Self> {
@@ -111,10 +146,10 @@ impl Home {
         let changed = || {
             format!(
                 "Antigravity home changed since selection: {}",
-                display(&self.path)
+                display(self.path())
             )
         };
-        let (target, current) = open_home(&self.path, self.native).with_context(changed)?;
+        let (target, current) = open_home(&self.route).with_context(changed)?;
         anyhow::ensure!(target == self.target, changed());
         let identity = current.as_ref().map(|dir| dir.identity);
         if allow_first_creation && let Some(dir) = current {
@@ -128,22 +163,25 @@ impl Home {
     }
 }
 
-fn open_home(path: &Path, native: bool) -> io::Result<(PathBuf, Option<Directory>)> {
+fn open_home(route: &Route) -> io::Result<(PathBuf, Option<Directory>)> {
+    let path = route.path();
     match path.canonicalize() {
         Ok(target) => {
             let dir = Directory::open(&target)?;
             Ok((target, Some(dir)))
         }
-        Err(e) if native && e.kind() == ErrorKind::NotFound => match path.symlink_metadata() {
-            Err(missing) if missing.kind() == ErrorKind::NotFound => {
-                Ok((unlinked_target(path), None))
+        Err(e) if matches!(route, Route::Native(_)) && e.kind() == ErrorKind::NotFound => {
+            match path.symlink_metadata() {
+                Err(missing) if missing.kind() == ErrorKind::NotFound => {
+                    Ok((unlinked_target(path), None))
+                }
+                Ok(_) => Err(std::io::Error::new(
+                    ErrorKind::NotFound,
+                    "native home symlink target is missing",
+                )),
+                Err(error) => Err(error),
             }
-            Ok(_) => Err(std::io::Error::new(
-                ErrorKind::NotFound,
-                "native home symlink target is missing",
-            )),
-            Err(error) => Err(error),
-        },
+        }
         Err(error) => Err(error),
     }
 }
@@ -159,6 +197,10 @@ pub(super) fn display(path: &Path) -> String {
     sanitize_text(&path.to_string_lossy())
 }
 
+pub(super) fn missing(error: &io::Error) -> bool {
+    matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+}
+
 fn user_root() -> Result<PathBuf> {
     dirs::home_dir().context("Could not determine the user home directory")
 }
@@ -168,11 +210,9 @@ fn native_alias(input: &Path) -> bool {
 }
 
 fn existing_file_login(path: &Path) -> Result<Option<Home>> {
-    match Home::observe(path, false) {
+    match Home::observe(Route::File(path.to_owned())) {
         Ok(home) => Ok(Some(home)),
-        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
-            Ok(None)
-        }
+        Err(error) if missing(&error) => Ok(None),
         Err(error) => Err(error).with_context(|| format!("Could not inspect {}", display(path))),
     }
 }
@@ -199,7 +239,7 @@ fn resolve_name(root: &Path, input: &Path) -> Result<Home> {
         };
         if let Some(previous) = &selected {
             anyhow::ensure!(
-                previous.file_login_identity() == home.file_login_identity(),
+                previous.login_id() == home.login_id(),
                 "Ambiguous Antigravity home name '{}'; pass an explicit path",
                 display(input)
             );
@@ -217,133 +257,28 @@ fn resolve_name(root: &Path, input: &Path) -> Result<Home> {
 
 pub(super) fn resolve(input: &Path) -> Result<Home> {
     let root = user_root()?;
-    let default = root.join(".gemini");
     anyhow::ensure!(
         !input.as_os_str().is_empty(),
         "Antigravity home must not be empty"
     );
-    let path = if native_alias(input) {
-        default.clone()
+    let route = if native_alias(input) {
+        Route::Native(root.join(".gemini"))
     } else if is_bare_home_name(input) && input != Path::new("~") {
         return resolve_name(&root, input);
     } else {
-        expand_tilde_path(input, &root).unwrap_or_else(|| input.to_path_buf())
+        let expanded = expand_tilde_path(input, &root);
+        routing::resolve_path(expanded.as_deref().unwrap_or(input), &root)
+            .with_context(|| format!("Could not resolve Antigravity home {}", display(input)))?
     };
-    let path = std::path::absolute(path)?;
-    let native = routing::selects_native(&path, &default, &root)
-        .with_context(|| format!("Could not resolve Antigravity home {}", display(&path)))?;
-    let route = if native { &default } else { &path };
-    Home::observe(route, native)
-        .with_context(|| format!("Could not resolve Antigravity home {}", display(route)))
-}
-
-pub(super) struct Homes {
-    pub entries: Vec<(String, Home)>,
-    pub warnings: Vec<String>,
-    pub complete: bool,
-}
-
-pub(super) fn discover(cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Homes> {
-    discover_in(&user_root()?, cancelled)
-}
-
-fn discover_in(root: &Path, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Homes> {
-    let check = || -> Result<()> {
-        anyhow::ensure!(!cancelled(), "Antigravity home discovery was cancelled");
-        Ok(())
-    };
-    check()?;
-    let default = root.join(".gemini");
-    let mut homes = Homes {
-        entries: Vec::new(),
-        warnings: Vec::new(),
-        complete: true,
-    };
-    match Home::observe(&default, true) {
-        Ok(home) => homes.entries.push(("default".into(), home)),
-        Err(error) => homes.warn(&default, &error),
-    }
-    let mut paths = Vec::new();
-    for (parent, conventional) in [
-        (root, true),
-        (&root.join(".config").join(PROFILES_DIR), false),
-    ] {
-        check()?;
-        match fs::read_dir(parent) {
-            Ok(entries) => {
-                for entry in entries {
-                    check()?;
-                    match entry.and_then(|e| {
-                        let keep =
-                            !conventional || routing::is_conventional(parent, &e.file_name())?;
-                        Ok(keep.then(|| e.path()))
-                    }) {
-                        Ok(Some(path)) => paths.push(path),
-                        Ok(None) => {}
-                        Err(e) => homes.warn(parent, &e),
-                    }
-                }
-            }
-            Err(e) if !conventional && e.kind() == ErrorKind::NotFound => {}
-            Err(e) => homes.warn(parent, &e),
-        }
-    }
-    check()?;
-    paths.sort();
-    // Deduplicate file logins independently of the native login.
-    let mut seen = HashSet::new();
-    for path in paths {
-        check()?;
-        match fs::metadata(&path) {
-            Ok(meta) if meta.is_dir() => {}
-            Ok(_) => continue,
-            Err(error) => {
-                homes.warn(&path, &error);
-                continue;
-            }
-        }
-        check()?;
-        let home = match Home::observe(&path, false) {
-            Ok(home) => home,
-            Err(error) => {
-                homes.warn(&path, &error);
-                continue;
-            }
-        };
-        if !seen.insert(home.file_login_identity()) {
-            continue;
-        }
-        let filename = path.file_name().unwrap_or_default();
-        let name = if path.parent() == Some(root) {
-            // Bare-name resolution recognizes the lowercase prefix.
-            let mut name = home_name(&path);
-            name[..CONVENTIONAL_PREFIX.len()].make_ascii_lowercase();
-            name
-        } else if filename == "~"
-            || filename.as_encoded_bytes().starts_with(b"-")
-            || native_alias(Path::new(filename))
-        {
-            path.to_string_lossy().into_owned()
-        } else {
-            filename.to_string_lossy().into_owned()
-        };
-        homes.entries.push((name, home));
-    }
-    check()?;
-    Ok(homes)
-}
-
-impl Homes {
-    fn warn(&mut self, path: &Path, error: &std::io::Error) {
-        self.complete &= matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory);
-        self.warnings
-            .push(format!("Could not inspect {}: {error}", display(path)));
-    }
+    Home::observe(route)
+        .with_context(|| format!("Could not resolve Antigravity home {}", display(input)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use discovery::discover_in;
+    use std::fs;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
@@ -352,17 +287,37 @@ mod tests {
         let first = root.path().join("first");
         let second = root.path().join("second");
         fs::create_dir(&first).unwrap();
-        let original = Home::observe(&first, false).unwrap();
+        let original = Home::observe(Route::File(first.clone())).unwrap();
         fs::rename(&first, &second).unwrap();
-        let moved = Home::observe(&second, false).unwrap();
+        let moved = Home::observe(Route::File(second)).unwrap();
         assert_ne!(original.target, moved.target);
-        assert_eq!(original.file_login_identity(), moved.file_login_identity());
+        assert_eq!(original.login_id(), moved.login_id());
         fs::create_dir(&first).unwrap();
-        let replacement = Home::observe(&first, false).unwrap();
-        assert_ne!(
-            original.file_login_identity(),
-            replacement.file_login_identity()
-        );
+        let replacement = Home::observe(Route::File(first)).unwrap();
+        assert_ne!(original.login_id(), replacement.login_id());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn multiple_routes_to_one_file_login_share_one_pinned_directory() {
+        use std::os::unix::fs::symlink;
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join(".gemini-a");
+        let alias = root.path().join(".gemini-b");
+        fs::create_dir(&first).unwrap();
+        symlink(&first, &alias).unwrap();
+        let homes = discover_in(root.path(), &|| false).unwrap();
+        assert_eq!(homes.logins.len(), 2);
+        let routes = homes.into_routes();
+        let file_routes = routes
+            .iter()
+            .filter(|home| !home.is_native())
+            .collect::<Vec<_>>();
+        let [a, b] = file_routes.as_slice() else {
+            panic!("both file routes must be searchable")
+        };
+        assert_eq!([a.path(), b.path()], [first.as_path(), alias.as_path()]);
+        assert!(Arc::ptr_eq(&a.directory, &b.directory));
     }
 
     #[test]
@@ -392,7 +347,7 @@ mod tests {
         fs::create_dir(&second).unwrap();
         symlink(&first, &default).unwrap();
         let homes = discover_in(root.path(), &|| false).unwrap();
-        let native = &homes.entries[0].1;
+        let native = &homes.logins[0].1;
         assert!(Agy.revalidate(native).is_ok());
         let replacement = root.path().join("replacement");
         symlink(&second, &replacement).unwrap();
@@ -409,13 +364,13 @@ mod tests {
             fs::create_dir(root.path().join(name)).unwrap();
         }
         let homes = discover_in(root.path(), &|| false).unwrap();
-        assert_eq!(homes.entries.len(), 2);
-        for (_, home) in homes.entries {
-            fs::write(home.path.join("ordinary-update"), b"fixture").unwrap();
+        assert_eq!(homes.logins.len(), 2);
+        for (_, home) in homes.logins {
+            fs::write(home.path().join("ordinary-update"), b"fixture").unwrap();
             assert!(home.validate().is_ok());
-            fs::rename(&home.path, home.path.with_extension("old")).unwrap();
+            fs::rename(home.path(), home.path().with_extension("old")).unwrap();
             assert!(home.validate().is_err());
-            fs::create_dir(&home.path).unwrap();
+            fs::create_dir(home.path()).unwrap();
             let error = home.validate().err().unwrap();
             assert!(error.to_string().contains("changed since selection"));
         }
@@ -425,14 +380,14 @@ mod tests {
     fn first_native_creation_is_pinned_across_clones() {
         let root = tempfile::tempdir().unwrap();
         let homes = discover_in(root.path(), &|| false).unwrap();
-        let home = &homes.entries[0].1;
+        let home = &homes.logins[0].1;
         let inspection = home.clone();
         assert!(inspection.validate().is_ok());
-        fs::create_dir(&home.path).unwrap();
+        fs::create_dir(home.path()).unwrap();
         assert!(inspection.validate().is_ok());
-        fs::remove_dir(&home.path).unwrap();
+        fs::remove_dir(home.path()).unwrap();
         assert!(home.validate().is_err());
-        fs::create_dir(&home.path).unwrap();
+        fs::create_dir(home.path()).unwrap();
         assert!(home.validate().is_err());
     }
 

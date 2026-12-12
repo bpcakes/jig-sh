@@ -39,6 +39,9 @@ impl HomeInspection for Inspection {
         emit: &mut dyn FnMut(usize, Value) -> Result<(), String>,
         cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<(), String> {
+        if self.0.is_empty() {
+            return Ok(());
+        }
         if let Err(error) = check_inspection(cancelled) {
             if let Some(cleanup @ OwnedProcessTreeError::Cleanup(_)) =
                 error.downcast_ref::<OwnedProcessTreeError>()
@@ -65,13 +68,8 @@ fn inspect(home: &Home, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Value, 
     if let Err(error) = home.validate() {
         return Ok(failure(&error.to_string()));
     }
-    let mut command = home.command();
-    command
-        .args(["usage", "--json"])
-        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    let mut command = super::owned_probe(home.command());
+    command.args(["usage", "--json"]).stderr(Stdio::piped());
     let details = inspection_result(run_owned_process_tree_with_output_limits(
         &mut command,
         Duration::from_secs(8),
@@ -137,21 +135,11 @@ fn read_usage(output: OwnedProcessTreeOutput) -> Result<Value, String> {
 #[derive(Deserialize)]
 struct Group {
     name: String,
-    buckets: Vec<Bucket>,
-}
-#[derive(Deserialize)]
-struct Bucket {
-    id: String,
-    window: String,
-    remaining_fraction: Option<f64>,
-    remaining_amount: Option<i64>,
-    reset_time: Option<String>,
-    #[serde(default)]
-    disabled: bool,
+    buckets: Vec<Value>,
 }
 
-// The account exposes distinct model pools. Preserve every reported window so
-// a missing, duplicate or unrecognized window can never improve an auto score.
+// Validate the envelope and pool identities together. Once a slot is known,
+// a broken reading belongs to that window and cannot erase its neighbors.
 fn normalize(value: &Value) -> Result<Vec<Value>, String> {
     if value["status"] != "SUCCESS" || value["command"]["name"] != "usage" {
         return Err("Antigravity did not return successful usage data".into());
@@ -169,27 +157,29 @@ fn normalize(value: &Value) -> Result<Vec<Value>, String> {
         let mut disabled = Vec::new();
         let mut group_id = None;
         for bucket in group.buckets {
-            let (slot, minutes) = match bucket.window.as_str() {
-                "5h" => ("primary", 300),
-                "weekly" => ("secondary", 10080),
+            let (slot, suffix, minutes) = match bucket["window"].as_str() {
+                Some("5h") => ("primary", "-5h", 300),
+                Some("weekly") => ("secondary", "-weekly", 10080),
                 _ => return Err("Unsupported Antigravity quota window".into()),
             };
-            let id = bucket
-                .id
-                .strip_suffix(&format!("-{}", bucket.window))
+            let bucket_id = bucket["id"]
+                .as_str()
+                .ok_or("Missing Antigravity bucket ID")?;
+            let id = bucket_id
+                .strip_suffix(suffix)
                 .filter(|s| !s.is_empty())
                 .ok_or("Invalid Antigravity bucket ID")?;
             if !windows.insert(slot) || group_id.as_deref().is_some_and(|previous| previous != id) {
                 return Err("Inconsistent Antigravity quota group".into());
             }
             group_id = Some(id.to_owned());
-            if bucket.disabled {
+            if bucket["disabled"] == true {
                 // agy can return a positive balance without a clock for a disabled
                 // five-hour window while the weekly allowance is exhausted.
-                disabled.push(bucket.id);
+                disabled.push(bucket_id.to_owned());
                 continue;
             }
-            limit[slot] = bucket.window_report(minutes)?;
+            limit[slot] = window_report(&bucket, minutes);
         }
         let id = group_id.ok_or("Antigravity returned an empty quota group")?;
         if !seen.insert(id.clone()) {
@@ -202,31 +192,53 @@ fn normalize(value: &Value) -> Result<Vec<Value>, String> {
     Ok(limits)
 }
 
-impl Bucket {
-    fn window_report(&self, minutes: u64) -> Result<Value, String> {
-        let used_percent = match self.remaining_fraction {
-            Some(fraction) if (0.0..=1.0).contains(&fraction) => Some(100.0 * (1.0 - fraction)),
-            None if self.remaining_amount.is_some() => None,
-            _ => return Err("Invalid Antigravity remaining fraction".into()),
-        };
-        let reset = self
-            .reset_time
-            .as_deref()
-            .map(DateTime::parse_from_rfc3339)
-            .transpose()
-            .map_err(|_| "Invalid Antigravity reset time")?
-            .map(|t| t.timestamp());
-        let mut window =
-            json!({"duration_minutes": minutes, "used_percent": used_percent, "resets_at": reset});
-        if let Some(amount) = self.remaining_amount {
-            window["remaining_amount"] = json!(amount);
-        }
-        if self.remaining_fraction == Some(1.0) && reset == Some(0) {
-            window["resets_at"] = Value::Null;
-            window["started"] = json!(false);
-        }
-        Ok(window)
+fn used_percent(fraction: f64) -> f64 {
+    // Round only when the whole percentage reproduces the source fraction.
+    let whole = (fraction * 100.0).round();
+    if whole / 100.0 == fraction {
+        100.0 - whole
+    } else {
+        100.0 * (1.0 - fraction)
     }
+}
+
+fn window_report(bucket: &Value, minutes: u64) -> Value {
+    let fraction = bucket["remaining_fraction"]
+        .as_f64()
+        .filter(|value| (0.0..=1.0).contains(value));
+    let count = bucket["remaining_amount"].as_i64();
+    let reset = bucket["reset_time"]
+        .as_str()
+        .and_then(|text| DateTime::parse_from_rfc3339(text).ok());
+    let mut window = json!({
+        "duration_minutes": minutes,
+        "used_percent": fraction.map(used_percent),
+        "resets_at": null,
+    });
+    if let Some(amount) = count {
+        window["remaining_amount"] = json!(amount);
+    }
+    // agy can omit both balances for an unavailable window. Keep its slot
+    // and mark it ineligible, just as for malformed fields in a known slot.
+    if (fraction.is_none() && count.is_none())
+        || (!bucket["remaining_fraction"].is_null() && fraction.is_none())
+        || (!bucket["remaining_amount"].is_null() && count.is_none())
+        || (!bucket["reset_time"].is_null() && reset.is_none())
+        || bucket
+            .get("disabled")
+            .is_some_and(|flag| !flag.is_boolean())
+    {
+        window["invalid"] = json!(true);
+    }
+    if let Some(reset) = reset {
+        // Interpret the native sentinel before reducing to report seconds.
+        if fraction == Some(1.0) && reset == DateTime::UNIX_EPOCH {
+            window["started"] = json!(false);
+        } else {
+            window["resets_at"] = json!(reset.timestamp());
+        }
+    }
+    window
 }
 
 #[cfg(test)]
@@ -316,6 +328,49 @@ mod tests {
     }
 
     #[test]
+    fn whole_remaining_percentages_stay_exact_for_usage_meters() {
+        let used = |fraction: f64| {
+            let limits = normalize(&payload(json!([{
+                "id":"gemini-5h", "window":"5h", "remaining_fraction": fraction, "remaining_amount": 42
+            }]))).unwrap();
+            let window = &limits[0]["primary"];
+            assert_eq!(window["remaining_amount"], 42);
+            window["used_percent"].as_f64().unwrap()
+        };
+        for remaining in 0..=100 {
+            assert_eq!(
+                used(f64::from(remaining) / 100.0),
+                f64::from(100 - remaining)
+            );
+        }
+        assert!(used(0.9001) < 10.0 && used(0.8999) > 10.0);
+        assert!(used(0.00001) < 100.0 && used(0.99999) > 0.0);
+    }
+
+    #[test]
+    fn only_a_full_window_at_the_exact_epoch_is_unstarted() {
+        for (fraction, reset, unstarted) in [
+            (1.0, "1970-01-01T01:00:00.000+01:00", true),
+            (0.9, "1970-01-01T00:00:00Z", false),
+            (1.0, "1970-01-01T00:00:00.000000001Z", false),
+        ] {
+            let limits = normalize(&payload(json!([{
+                "id":"gemini-5h", "window":"5h", "remaining_fraction":fraction, "reset_time":reset
+            }])))
+            .unwrap();
+            let window = &limits[0]["primary"];
+            assert_eq!(
+                window.get("started"),
+                unstarted.then_some(&Value::Bool(false))
+            );
+            assert_eq!(
+                window["resets_at"],
+                if unstarted { Value::Null } else { json!(0) }
+            );
+        }
+    }
+
+    #[test]
     fn native_integer_balances_keep_their_precision() {
         for amount in [0, 42, i64::MAX] {
             let limits = normalize(&payload(json!([{
@@ -330,16 +385,52 @@ mod tests {
     }
 
     #[test]
-    fn malformed_additional_windows_cannot_disappear_from_an_auto_score() {
+    fn ambiguous_pool_or_window_identity_rejects_the_response() {
         let valid = json!({"id":"gemini-5h","window":"5h","remaining_fraction":0.9,"reset_time":"2026-01-01T02:00:00Z"});
         for other in [
             valid.clone(),
             Value::Null,
-            json!({"id":"gemini-weekly","window":"weekly","remaining_fraction":1,"reset_time":"invalid"}),
-            json!({"id":"gemini-weekly","window":"weekly","remaining_fraction":1.1,"reset_time":"2026-01-01T02:00:00Z"}),
+            json!({"id":"other-weekly","window":"weekly","remaining_fraction":1}),
+            json!({"id":"gemini-5h","window":"weekly","remaining_fraction":1}),
             json!({"id":"other","window":"unrecognized","remaining_fraction":1}),
         ] {
             assert!(normalize(&payload(json!([valid, other]))).is_err());
+        }
+    }
+
+    #[test]
+    fn invalid_readings_keep_independent_fields_and_windows() {
+        let valid = json!({"id":"gemini-5h","window":"5h","remaining_fraction":0.9});
+        for (field, bad) in [
+            ("remaining_fraction", json!(1.1)),
+            ("remaining_fraction", json!("unknown")),
+            ("remaining_amount", json!(42.5)),
+            ("remaining_amount", json!("unknown")),
+            ("reset_time", json!("invalid")),
+            ("reset_time", json!(0)),
+            ("disabled", json!("false")),
+        ] {
+            let mut other = json!({
+                "id":"gemini-weekly","window":"weekly","remaining_fraction":0.5,
+                "remaining_amount":42,"reset_time":"2030-01-01T00:00:00Z"
+            });
+            other[field] = bad;
+            let limits = normalize(&payload(json!([valid, other]))).unwrap();
+            assert_eq!(limits[0]["primary"]["used_percent"], 10.0);
+            let window = &limits[0]["secondary"];
+            assert_eq!(window["invalid"], true);
+            assert_eq!(
+                window["used_percent"].as_f64(),
+                (field != "remaining_fraction").then_some(50.0)
+            );
+            assert_eq!(
+                window["remaining_amount"].as_i64(),
+                (field != "remaining_amount").then_some(42)
+            );
+            assert_eq!(
+                window["resets_at"].as_i64(),
+                (field != "reset_time").then_some(1_893_456_000)
+            );
         }
     }
 }

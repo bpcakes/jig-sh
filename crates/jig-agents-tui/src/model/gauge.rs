@@ -29,7 +29,7 @@ impl RateLimitWindow {
     pub(crate) fn gauge_at(&self, observed_at: u64) -> Gauge {
         let used = self.valid_used_percent();
         let elapsed = self.timing_at(observed_at).map(|(_, elapsed)| elapsed);
-        let projected = match (used, elapsed) {
+        let projected = match (self.usage_for_projection(), elapsed) {
             (Some(used), _) if used == 0.0 || used >= 100.0 => Some(used),
             (Some(used), Some(elapsed)) if elapsed >= MIN_PROJECTION_ELAPSED_FRACTION => {
                 Some(used / elapsed)
@@ -106,7 +106,7 @@ mod tests {
             remaining_amount: None,
             duration_minutes: Some(10_080),
             resets_at: Some(i64::try_from(NOW + remaining).unwrap()),
-            not_started: false,
+            status: Default::default(),
         }
     }
 
@@ -117,6 +117,11 @@ mod tests {
         assert_eq!(gauge.used, Some(25.0));
         assert!((gauge.elapsed.unwrap() - 0.5).abs() < 1e-6);
         assert!((gauge.projected.unwrap() - 50.0).abs() < 1e-3);
+
+        let mut partial = window(Some(25.0), 0.5);
+        partial.status.invalid = true;
+        assert_eq!(partial.gauge_at(NOW).used, Some(25.0));
+        assert_eq!(partial.gauge_at(NOW).projected, None);
 
         // During the warmup the pace is known but the projection is not.
         let warmup = window(Some(5.0), 0.05).gauge_at(NOW);
@@ -141,7 +146,7 @@ mod tests {
             remaining_amount: None,
             duration_minutes: Some(300),
             resets_at: None,
-            not_started: false,
+            status: Default::default(),
         };
         assert_eq!(
             unknown_reset.gauge_at(NOW),

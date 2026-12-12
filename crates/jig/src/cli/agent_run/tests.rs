@@ -17,6 +17,7 @@ enum ExampleConfig {
 #[derive(Default)]
 struct ExampleProvider {
     calls: RefCell<Vec<&'static str>>,
+    no_homes: bool,
 }
 
 impl AgentProvider for ExampleProvider {
@@ -48,6 +49,13 @@ impl AgentProvider for ExampleProvider {
     fn discover(&self, mode: InspectionMode) -> Result<Discovery<Self::Home>> {
         assert_eq!(mode, InspectionMode::Interactive);
         self.calls.borrow_mut().push("discover");
+        if self.no_homes {
+            return Ok(Discovery {
+                choices: Vec::new(),
+                warnings: vec!["example warning\u{1b}[2J\nextra".into()],
+                inspection: None,
+            });
+        }
         let path = PathBuf::from("/tmp/ExampleAgent");
         Ok(Discovery {
             choices: vec![
@@ -185,6 +193,23 @@ fn third_provider_selection_preserves_same_path_modes_and_revalidates_selected_i
 }
 
 #[test]
+fn empty_discovery_explains_why_before_starting_a_picker() {
+    let provider = ExampleProvider {
+        no_homes: true,
+        ..Default::default()
+    };
+    let error = select_with(&provider, |_, _, _| panic!("opened an empty picker"))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("Example Agent")
+            && error.contains("example warning\u{fffd}[2J\u{fffd}extra"),
+        "{error}"
+    );
+    assert_eq!(*provider.calls.borrow(), ["discover"]);
+}
+
+#[test]
 fn cancellation_and_invalid_picker_indices_never_prepare_a_launch() {
     let provider = ExampleProvider::default();
     assert!(
@@ -196,8 +221,15 @@ fn cancellation_and_invalid_picker_indices_never_prepare_a_launch() {
     assert_eq!(*provider.calls.borrow(), ["discover", "discover"]);
 }
 
-struct ExampleInspection;
+struct ExampleInspection {
+    blocks_handoff: bool,
+}
+
 impl HomeInspection for ExampleInspection {
+    fn error_blocks_handoff(&self) -> bool {
+        self.blocks_handoff
+    }
+
     fn inspect(
         &self,
         emit: &mut dyn FnMut(usize, Value) -> Result<(), String>,
@@ -211,9 +243,21 @@ impl HomeInspection for ExampleInspection {
 }
 
 #[test]
+fn inspection_adapter_preserves_the_provider_handoff_policy() {
+    for blocks_handoff in [true, false] {
+        let source = PickerInspection {
+            source: Box::new(ExampleInspection { blocks_handoff }),
+        };
+        assert_eq!(source.error_blocks_handoff(), blocks_handoff);
+    }
+}
+
+#[test]
 fn inspection_adapter_preserves_index_cancellation_and_receiver_errors() {
     let source = PickerInspection {
-        source: Box::new(ExampleInspection),
+        source: Box::new(ExampleInspection {
+            blocks_handoff: false,
+        }),
     };
     let mut seen = Vec::new();
     source

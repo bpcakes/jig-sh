@@ -1,14 +1,14 @@
 //! Antigravity launch profiles. The native CLI owns all authentication.
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use anyhow::Result;
 use serde_json::{Value, json};
 
 use crate::agent_provider::{
     AgentProvider, Choice, Discovery, HomeInspection, InspectionMode, LaunchCheck, Metadata,
-    PreparedLaunch, SessionProvider,
+    PreparedLaunch, SessionProvider, inspection_is_partial,
 };
 
 mod arguments;
@@ -29,6 +29,17 @@ fn native_command(binary: &OsStr) -> Command {
     command
         .env_remove("ANTIGRAVITY_GEMINI_DIR")
         .env_remove("ANTIGRAVITY_APP_DATA_DIR");
+    command
+}
+
+// A configured executable can be a Bash wrapper. Keep structured output
+// independent of shell startup files without changing the user session.
+fn owned_probe(mut command: Command) -> Command {
+    jig_owned_process::sanitize_bash_environment(&mut command);
+    command
+        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped());
     command
 }
 
@@ -66,17 +77,18 @@ impl AgentProvider for Agy {
             );
         }
         let homes = home::discover(cancelled)?;
-        let inspection = usage::Inspection(homes.entries.iter().map(|(_, h)| h.clone()).collect());
+        let warnings = homes.warning_messages();
+        let inspection = usage::Inspection(homes.logins.iter().map(|(_, h)| h.clone()).collect());
         let choices = homes
-            .entries
+            .logins
             .into_iter()
             .map(|(name, home)| Choice {
-                path: home.path.clone(),
-                current: home.native,
+                path: home.path().to_owned(),
+                current: home.is_native(),
                 name,
                 details: vec![(
                     "Configuration".into(),
-                    if home.native {
+                    if home.is_native() {
                         "Native default"
                     } else {
                         "Isolated file login"
@@ -88,7 +100,7 @@ impl AgentProvider for Agy {
             .collect();
         Ok(Discovery {
             choices,
-            warnings: homes.warnings,
+            warnings,
             inspection: Some(Box::new(inspection)),
         })
     }
@@ -103,7 +115,7 @@ impl AgentProvider for Agy {
         let mut command = home.command();
         command.args(args);
         let bin = command.get_program();
-        let representation_lossy = home.path.to_str().is_none()
+        let representation_lossy = home.path().to_str().is_none()
             || bin.to_str().is_none()
             || command.get_args().any(|arg| arg.to_str().is_none());
         let report = json!({
@@ -111,27 +123,28 @@ impl AgentProvider for Agy {
             "ok": true,
             "command": "agy launch",
             "dry_run": true,
-            "home": home.path.to_string_lossy(),
-            "default_config": home.native,
+            "home": home.path().to_string_lossy(),
+            "default_config": home.is_native(),
             "agy_bin": bin.to_string_lossy(),
             "args": command.get_args().map(|arg| arg.to_string_lossy()).collect::<Vec<_>>(),
             "representation_lossy": representation_lossy,
         });
-        let launch_check: Option<LaunchCheck> = if home.native && home.resolved_session.is_none() {
-            None
-        } else {
-            Some(Box::new(move |binary, cancelled| {
-                if !home.native {
-                    version::check_file_storage(binary, cancelled)?;
-                }
-                if let Some(session) = &home.resolved_session {
-                    session.verify_owner(&home, cancelled)?;
-                } else {
-                    home.validate()?;
-                }
-                Ok(())
-            }))
-        };
+        let launch_check: Option<LaunchCheck> =
+            if home.is_native() && home.resolved_session.is_none() {
+                None
+            } else {
+                Some(Box::new(move |binary, cancelled| {
+                    if !home.is_native() {
+                        version::check_file_storage(binary, cancelled)?;
+                    }
+                    if let Some(session) = &home.resolved_session {
+                        session.verify(cancelled)?;
+                    } else {
+                        home.validate()?;
+                    }
+                    Ok(())
+                }))
+            };
         Ok(PreparedLaunch {
             launch_check,
             command,
@@ -147,29 +160,29 @@ impl AgentProvider for Agy {
         progress: &mut dyn FnMut(usize, usize),
     ) -> Result<Value> {
         let homes = home::discover(cancelled)?;
+        let warnings = homes.warning_messages();
         let mut rows: Vec<_> = homes
-            .entries
+            .logins
             .iter()
             .map(|(name, home)| {
                 json!({
                     "name": name,
-                    "path": home.path.to_string_lossy(),
-                    "current": home.native,
-                    "default_config": home.native,
+                    "path": home.path().to_string_lossy(),
+                    "current": home.is_native(),
+                    "default_config": home.is_native(),
                 })
             })
             .collect();
-        let mut partial = !homes.warnings.is_empty();
-        let lossy = homes.entries.iter().any(|(_, h)| h.path.to_str().is_none());
+        let mut partial = !warnings.is_empty();
+        let lossy = homes.representation_lossy();
         if include_usage {
-            let inspection = usage::Inspection(homes.entries.into_iter().map(|(_, h)| h).collect());
+            let inspection = usage::Inspection(homes.logins.into_iter().map(|(_, h)| h).collect());
             let total = rows.len();
             let mut done = 0;
             inspection
                 .inspect(
                     &mut |index, details| {
-                        partial |= !details["inspection_error"].is_null()
-                            || !details["usage_error"].is_null();
+                        partial |= inspection_is_partial(&details);
                         rows[index]
                             .as_object_mut()
                             .expect("home row")
@@ -189,7 +202,7 @@ impl AgentProvider for Agy {
             "command": "agy homes",
             "outcome": if partial { "partial" } else { "complete" },
             "homes": rows,
-            "warnings": homes.warnings,
+            "warnings": warnings,
             "usage_included": include_usage,
             "representation_lossy": lossy,
         }))

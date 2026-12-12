@@ -2,6 +2,8 @@
 
 #[path = "agy_launcher/home_resolution.rs"]
 mod home_resolution;
+#[path = "agy_launcher/inspection.rs"]
+mod inspection;
 #[path = "agy_launcher/native_arguments.rs"]
 mod native_arguments;
 #[path = "agy_launcher/profile_routing.rs"]
@@ -315,11 +317,48 @@ exit 37
 }
 
 #[test]
-fn count_only_quota_is_reported_with_other_pools_and_excluded_from_auto_scoring() {
+fn automatic_selection_excludes_a_full_window_with_a_fractional_expired_reset() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    fs::create_dir(root.join(".gemini-work")).unwrap();
+    stub(
+        root,
+        r#"#!/bin/sh
+case "$1" in
+  --version) echo 1.5.25; exit 0 ;;
+  --gemini_dir=*) balance='"remaining_fraction":0.9,"remaining_amount":42' ;;
+  *) balance='"remaining_fraction":1,"reset_time":"1970-01-01T00:00:00.500Z"' ;;
+esac
+echo '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini","buckets":[{"id":"gemini-5h","window":"5h",'"$balance"'}]}]}}}'
+"#,
+    );
+    let launch = report(
+        jig(root)
+            .args(["launch", "--auto", "--dry-run", "--json"])
+            .output()
+            .unwrap(),
+    );
+    let selection = &launch["selection"];
+    assert_eq!(
+        selection["candidates"][0]["assessment"]["reason"],
+        "stale_usage"
+    );
+    assert_eq!(
+        selection["candidates"][1]["assessment"]["remaining_percent"],
+        90.0
+    );
+    assert_eq!(selection["selected_index"], 1);
+}
+
+#[test]
+fn quota_displays_both_balances_and_a_count_only_pool_prevents_auto_scoring() {
     let temp = support::tempdir().unwrap();
     let root = temp.path();
     let payload = json!({"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
-        {"name":"Gemini","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":0.25}]},
+        {"name":"Gemini","buckets":[
+            {"id":"gemini-5h","window":"5h","remaining_fraction":0.25},
+            {"id":"gemini-weekly","window":"weekly","remaining_fraction":0.5,"remaining_amount":42}
+        ]},
         {"name":"Example pool","buckets":[{"id":"example-weekly","window":"weekly","remaining_amount":0,
             "reset_time":"2030-01-01T00:00:00Z"}]}
     ]}}});
@@ -338,6 +377,9 @@ fn count_only_quota_is_reported_with_other_pools_and_excluded_from_auto_scoring(
     assert_eq!(listing["outcome"], "complete");
     assert_eq!(home["status"], "authenticated");
     assert_eq!(home["rate_limits"][0]["primary"]["used_percent"], 75.0);
+    let weekly = &home["rate_limits"][0]["secondary"];
+    assert_eq!(weekly["used_percent"], 50.0);
+    assert_eq!(weekly["remaining_amount"], 42);
     let window = &home["rate_limits"][1]["secondary"];
     assert_eq!(window["remaining_amount"], 0);
     assert_eq!(window.get("used_percent"), Some(&Value::Null));
@@ -346,6 +388,10 @@ fn count_only_quota_is_reported_with_other_pools_and_excluded_from_auto_scoring(
     assert!(output.status.success());
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(text.contains("25% left") && text.contains("Example pool: 0 left"));
+    assert!(
+        text.contains("weekly 50% left · 42 remaining (7d)"),
+        "{text}"
+    );
     let output = jig(root)
         .args(["launch", "--auto", "--dry-run", "--json"])
         .output()

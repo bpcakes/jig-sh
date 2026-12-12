@@ -133,6 +133,16 @@ fn select<P: AgentProvider>(provider: &P) -> Result<Option<P::Home>> {
     })
 }
 
+fn no_homes_error<'a, P: AgentProvider>(warnings: impl Iterator<Item = &'a str>) -> anyhow::Error {
+    let mut lines = vec![format!(
+        "No {} homes are available to select. Pass HOME explicitly or check `jig {} homes`.",
+        P::METADATA.name,
+        P::METADATA.command
+    )];
+    lines.extend(warnings.map(jig_tui::sanitize_text));
+    anyhow::anyhow!(lines.join("\n"))
+}
+
 fn select_with<P: AgentProvider>(
     provider: &P,
     pick: impl FnOnce(
@@ -146,6 +156,9 @@ fn select_with<P: AgentProvider>(
         warnings,
         inspection,
     } = provider.discover(InspectionMode::Interactive)?;
+    if choices.is_empty() {
+        return Err(no_homes_error::<P>(warnings.iter().map(String::as_str)));
+    }
     let (selections, entries): (Vec<_>, Vec<_>) = choices
         .into_iter()
         .map(|choice| {

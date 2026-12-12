@@ -64,6 +64,20 @@ pub trait HomeInspection: Send + Sync {
     ) -> Result<(), String>;
 }
 
+/// A malformed window makes an inspection partial even when its siblings
+/// are usable. Keep those readings available to all report consumers.
+pub(crate) fn inspection_is_partial(details: &Value) -> bool {
+    !details["inspection_error"].is_null()
+        || !details["usage_error"].is_null()
+        || details["rate_limits"].as_array().is_some_and(|buckets| {
+            buckets.iter().any(|bucket| {
+                ["primary", "secondary"]
+                    .iter()
+                    .any(|key| bucket[key]["invalid"] == true)
+            })
+        })
+}
+
 pub struct PreparedLaunch {
     pub command: Command,
     pub report: Value,
