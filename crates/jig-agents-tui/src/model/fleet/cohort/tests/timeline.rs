@@ -519,7 +519,7 @@ fn nonfinite_usage_never_becomes_a_quota_or_a_pace() {
             used_percent: Some(used_percent),
             duration_minutes: Some(WEEKLY),
             resets_at: Some(i64::try_from(ORIGIN + 60).unwrap()),
-            not_started: false,
+            status: Default::default(),
         };
 
         assert!(fleet_window(&window, ORIGIN).is_none());

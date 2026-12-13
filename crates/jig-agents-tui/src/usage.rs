@@ -5,6 +5,8 @@
 
 use std::fmt;
 
+use serde_json::Value;
+
 /// A subscription window's reported duration, or an unclassified generic window.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WindowRole {
@@ -46,6 +48,25 @@ pub fn valid_used_percent(used: Option<f64>) -> Option<f64> {
 /// Remaining quota for a percentage accepted by [`valid_used_percent`].
 pub fn remaining_percent(used: f64) -> f64 {
     (100.0 - used).max(0.0)
+}
+
+/// Independent facts about a normalized window. A missing reset alone
+/// cannot establish that the allowance starts on first use.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WindowStatus {
+    pub not_started: bool,
+    pub invalid: bool,
+}
+
+impl WindowStatus {
+    pub fn from_report(window: &Value) -> Self {
+        Self {
+            not_started: window["started"] == false
+                && window["used_percent"].as_f64() == Some(0.0)
+                && window["resets_at"].is_null(),
+            invalid: window["invalid"] == true,
+        }
+    }
 }
 
 /// Compact duration text, preserving zero and nonstandard windows.

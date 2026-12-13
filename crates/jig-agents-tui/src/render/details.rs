@@ -231,7 +231,10 @@ fn window_lines(
     let quota_stale = window.assessment.quota_is_stale();
     let projection = window.assessment.projection();
     let projection_stale = window.assessment.projection_is_stale();
-    let reset = window.window.reset_label_at(view.now);
+    let mut reset = window.window.reset_label_at(view.now);
+    if window.window.status.invalid {
+        reset.push_str(" · partial data");
+    }
     let pace = |indent: usize| {
         let mut line = snapshot_line(
             "At current pace: ",

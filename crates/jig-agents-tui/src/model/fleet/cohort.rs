@@ -15,7 +15,7 @@ use super::{
     FleetAccount, FleetCoverage, FleetExclusion, FleetForecast, FleetOutcome, FleetUnsupported,
     FleetWindow,
 };
-use crate::usage::{self, WindowRole};
+use crate::usage::WindowRole;
 
 #[cfg(test)]
 mod tests;
@@ -401,7 +401,7 @@ fn reports_capacity(plan: &str) -> bool {
 /// Extracts one window's budget and pace, reusing the per-account validation and warmup
 /// rules so the fleet cannot present a second, inconsistent interpretation.
 fn fleet_window(window: &RateLimitWindow, observed_at: u64) -> Option<FleetWindow> {
-    let used = usage::valid_used_percent(window.used_percent)?;
+    let used = window.usage_for_projection()?;
     let duration_minutes = window.duration_minutes.filter(|minutes| *minutes > 0)?;
     let duration = duration_minutes.checked_mul(60)?;
     let role = WindowRole::for_subscription(Some(duration_minutes))?;
@@ -409,7 +409,7 @@ fn fleet_window(window: &RateLimitWindow, observed_at: u64) -> Option<FleetWindo
     // reports as not started, with no usage, holds an observed full allowance without a reset;
     // its period opens on first use and it has no pace.
     let Some(resets_at) = window.resets_at else {
-        return (window.not_started && used == 0.0).then_some(FleetWindow {
+        return window.status.not_started.then_some(FleetWindow {
             duration,
             role,
             used_percent: used,
