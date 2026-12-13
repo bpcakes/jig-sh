@@ -18,10 +18,6 @@ pub fn ensure_status_collection_active(cancelled: &dyn Fn() -> bool) -> Result<(
     Ok(())
 }
 
-pub fn status_collection_cancellation() -> anyhow::Error {
-    StatusCollectionCancelled.into()
-}
-
 pub fn is_status_collection_cancellation(error: &anyhow::Error) -> bool {
     error.is::<StatusCollectionCancelled>()
 }

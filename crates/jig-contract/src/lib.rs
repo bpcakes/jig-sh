@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 
 pub mod cargo;
 pub mod freshness;
-pub mod recovery;
 pub mod repository;
 pub mod resources;
 pub mod run;

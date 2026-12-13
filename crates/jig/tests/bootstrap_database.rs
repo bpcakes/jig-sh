@@ -158,15 +158,15 @@ esac
         return;
     }
     let steps = report["next_steps"].as_array().unwrap();
-    let setup = steps
+    let bootstrap = steps
         .iter()
-        .position(|step| step == "scripts/jig setup")
+        .position(|step| step == "scripts/jig bootstrap")
         .unwrap();
     let database = steps
         .iter()
         .position(|step| step == "bash scripts/setup-database.sh")
         .unwrap();
-    assert!(setup < database);
+    assert!(bootstrap < database);
     fs::write(&calls, "").unwrap();
     let database_script = package["scripts"]["database:setup"].as_str().unwrap();
     let missing = run(database_script, None, false);

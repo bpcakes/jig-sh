@@ -2,7 +2,6 @@ use std::ffi::OsString;
 
 use anyhow::Result;
 use clap::{ArgGroup, Args, Subcommand};
-use jig_commands::root_commands;
 use jig_commands::tool_defs;
 use jig_contract::ComparisonRequestV1;
 
@@ -55,26 +54,6 @@ pub(in crate::cli) const CHECK_VALUE_OPTIONS: &[&str] = &[
     "--comparison-base",
     "--comparison-exact-tree",
     "--comparison-provenance",
-];
-
-/// Retired top-level spellings and the `jig check` command that replaced each.
-const MOVED_COMMANDS: &[(&str, &str)] = &[
-    ("fmt-check", "jig check fmt"),
-    ("clippy", "jig check clippy"),
-    ("test", "jig check test"),
-    ("test-locked", "jig check test-locked"),
-    ("sqlx-check", "jig check sqlx"),
-    ("schema-check", "jig check schema"),
-    ("contract-check", "jig check contract"),
-    ("check-agent-guides", "jig check agent-guides"),
-    (
-        "check-migration-immutability",
-        "jig check migration-immutability",
-    ),
-    (
-        "check-sqlx-unchecked-non-test",
-        "jig check sqlx-unchecked-non-test",
-    ),
 ];
 
 /// Moves global flags that follow the `check` command at `check_index` ahead
@@ -149,29 +128,6 @@ fn names_external_selector(args: &[OsString]) -> bool {
         return !CHECK_SUBCOMMAND_NAMES.contains(&arg.as_ref());
     }
     false
-}
-
-/// Points a retired check spelling at its `jig check` replacement.
-///
-/// `root_command` is the first command token and `invalid_subcommand` is the
-/// name Clap rejected; they are equal when the root command itself is unknown.
-pub(in crate::cli) fn moved_command_hint(
-    root_command: &str,
-    invalid_subcommand: &str,
-) -> Option<String> {
-    let replacement = if root_command == invalid_subcommand {
-        MOVED_COMMANDS
-            .iter()
-            .find(|(retired, _)| *retired == invalid_subcommand)?
-            .1
-    } else if root_command == root_commands::AGENT_MAP.name
-        && invalid_subcommand == root_commands::CHECK.name
-    {
-        "jig check agent-map"
-    } else {
-        return None;
-    };
-    Some(format!("This check command moved. Use:\n  {replacement}"))
 }
 
 #[derive(Args, Debug, Default)]

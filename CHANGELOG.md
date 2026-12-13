@@ -5,9 +5,34 @@
 ### Added
 
 - Added `jig agy homes`, `launch`, and `resume` for Antigravity, including quota inspection, a profile picker, and automatic selection.
+- Claude homes can now be excluded from `jig claude launch --auto` by creating
+  an empty `.jig-no-auto` marker file inside the home directory. Excluded homes
+  are skipped during headless `--auto` inspection, reported with
+  `assessment.reason: "excluded"` in `--auto --dry-run --json`, and shown as
+  `[excluded from --auto]` (`auto_excluded: true` in `--json`) in
+  `jig claude homes`. When excluded homes leave no eligible candidate, `--auto`
+  fails explaining the exclusion. Explicit `HOME` launches, the interactive
+  picker, `jig claude homes --usage`, and `jig claude resume` remain available
+  for excluded homes.
+
+### Changed
+
+- Git calls behind source checks, such as those `jig file-budget` makes, and
+  `jig doctor` version probes no longer prove that every process they started
+  is gone. Jig still kills anything such a probe leaves in its process group,
+  but it skips the scan of the host's process list, so each call takes about
+  10 ms instead of about 60 ms on a host with 7,800 processes. Check targets,
+  resource probes, and workers keep the full proof, because a leftover process
+  there could change what a check reports or hold a Cargo build claim.
 
 ### Removed
 
+- Removed `jig setup`. After a full init or adoption, run `scripts/jig doctor`,
+  bootstrap configured dependencies with `scripts/jig bootstrap`, and verify
+  the harness with `scripts/jig check contract`. For missing Codex marketplaces,
+  `scripts/jig agent doctor` lists the registration commands.
+- Removed the hidden `state archive --include-runs` flag and custom hints for
+  retired check commands. Use `jig state archive --before CUTOFF` to archive runs.
 - Removed `jig loop`, including scheduled Codex tasks and PR repair. Before
   upgrading, disable external dispatch jobs, inspect occurrences and retained
   worktrees with the previous runtime, and remove `[loop]` and its subtables
@@ -18,6 +43,18 @@
 
 - Removed `jig info inputs`, its `freshness` alias, and its patch generator.
   Use `jig info targets --projection agent-v1 --json` to inspect existing declarations.
+
+### Fixed
+
+- On Linux, check targets, configured command tools, and the Git, toolchain,
+  and doctor probes that Jig supervises are now killed when Jig itself is
+  killed, for example by a test timeout, instead of continuing in the
+  background. This covers the command Jig started directly, not processes it
+  started in turn. Commands run by `jig vault run` and `jig vault exec`, and
+  services started by `jig dev`, are not covered and still outlive a killed
+  Jig. Linux clears this protection when the command executes a set-user-ID,
+  set-group-ID, or file-capability binary, or changes its effective or
+  filesystem user or group IDs.
 
 ## v0.9.4 - 2026-12-03
 

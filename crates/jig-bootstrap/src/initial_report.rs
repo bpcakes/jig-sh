@@ -202,7 +202,12 @@ pub(super) fn initial_next_steps(
         }
         return steps;
     }
-    steps.push("scripts/jig setup".into());
+    steps.push("scripts/jig doctor".into());
+    if result.bootstrap_command_configured {
+        steps.push("scripts/jig bootstrap".into());
+    }
+    steps.push("If doctor reports missing agent tooling, follow the registration steps from scripts/jig agent doctor.".into());
+    steps.push("scripts/jig check contract".into());
     if database_config_required {
         steps.push(
             "Export DATABASE_URL, or copy the backend .env.example to .env and configure it before database setup."

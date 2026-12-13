@@ -35,7 +35,7 @@ fn doctor_guides_existing_journals_to_local_history_without_mutation() {
     git(root, &["add", ".agent/state/runs.jsonl"]);
     let index = fs::read(root.join(".git/index")).unwrap();
 
-    let result = super::super::run_history::check_local_history(root, None).unwrap();
+    let result = super::super::run_history::check_local_history(root).unwrap();
     assert_eq!(result.status, "tracked");
     assert!(!result.required);
     assert_eq!(result.data["ignored"], false);
@@ -57,11 +57,11 @@ fn doctor_guides_existing_journals_to_local_history_without_mutation() {
     );
 
     fs::write(root.join(".gitignore"), ".agent/state/runs.jsonl\n").unwrap();
-    let result = super::super::run_history::check_local_history(root, None).unwrap();
+    let result = super::super::run_history::check_local_history(root).unwrap();
     assert_eq!(result.status, "tracked");
     assert_eq!(result.data["ignored"], true);
     git(root, &["rm", "--cached", "--", ".agent/state/runs.jsonl"]);
-    let result = super::super::run_history::check_local_history(root, None).unwrap();
+    let result = super::super::run_history::check_local_history(root).unwrap();
     assert!(result.ok);
     assert_eq!(result.status, "local");
     assert_eq!(
@@ -70,7 +70,7 @@ fn doctor_guides_existing_journals_to_local_history_without_mutation() {
     );
 
     fs::remove_file(root.join(".gitignore")).unwrap();
-    let result = super::super::run_history::check_local_history(root, None).unwrap();
+    let result = super::super::run_history::check_local_history(root).unwrap();
     assert_eq!(result.status, "not ignored");
     assert!(!result.fix.unwrap().contains("git rm"));
 }
@@ -95,7 +95,7 @@ fn public_doctor_reports_nested_jig_history_as_optional_without_mutation() {
     let index = fs::read(git_root.join(".git/index")).unwrap();
     let _cwd = CurrentDirGuard::set(&root);
 
-    let report = run_with_cancellation(&|| false).unwrap();
+    let report = run().unwrap();
 
     assert_eq!(report["ok"], true, "{report:#}");
     let history_check = check_by_id(&report, "run_history");
@@ -121,9 +121,9 @@ fn public_doctor_reports_nested_jig_history_as_optional_without_mutation() {
 fn doctor_history_probe_skips_non_git_roots_and_reports_git_errors() {
     let _env = lock_env();
     let temp = tempdir().unwrap();
-    assert!(super::super::run_history::check_local_history(temp.path(), None).is_none());
+    assert!(super::super::run_history::check_local_history(temp.path()).is_none());
     fs::write(temp.path().join(".git"), "gitdir: missing-git-directory\n").unwrap();
-    let result = super::super::run_history::check_local_history(temp.path(), None).unwrap();
+    let result = super::super::run_history::check_local_history(temp.path()).unwrap();
     assert_eq!(result.status, "unverified");
     assert!(!result.ok);
 }

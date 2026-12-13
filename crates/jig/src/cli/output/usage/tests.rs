@@ -59,3 +59,20 @@ fn invalid_usage_stays_unknown_and_elapsed_reset_is_omitted() {
         Some("remaining unavailable (window ?)")
     );
 }
+
+#[test]
+fn quota_status_distinguishes_unstarted_unknown_and_invalid_windows() {
+    let mut window = json!({"used_percent": 0, "duration_minutes": 300, "resets_at": null});
+    assert_eq!(format_window(&window).as_deref(), Some("100% left (5h)"));
+    window["started"] = json!(false);
+    assert_eq!(
+        format_window(&window).as_deref(),
+        Some("100% left (5h, not started)")
+    );
+    window["used_percent"] = json!(25);
+    window["invalid"] = json!(true);
+    assert_eq!(
+        format_window(&window).as_deref(),
+        Some("75% left (5h, partial data)")
+    );
+}

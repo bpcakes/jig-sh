@@ -92,7 +92,7 @@ fn doctor_reports_unified_readiness_checks() {
     write_doctor_fixture(temp.path());
     let _cwd = CurrentDirGuard::set(temp.path());
 
-    let output = run_with_cancellation(&|| false).unwrap();
+    let output = run().unwrap();
 
     assert_eq!(output["command"], "doctor");
     assert_eq!(output["repo"]["name"], "demo");

@@ -43,7 +43,7 @@ jig_version = "{}"
 
 [commands]
 custom_check_command = "printf 'fixture check\\n'"
-bootstrap_command = "scripts/setup-child.sh"
+bootstrap_command = "scripts/bootstrap-child.sh"
 
 [[work.gates]]
 id = "custom"
@@ -106,7 +106,7 @@ printf x >> "$JIG_CODEX_PROBE_COUNT"
         .unwrap();
         fs::set_permissions(&codex, fs::Permissions::from_mode(0o755)).unwrap();
         fs::create_dir_all(repo.path().join("scripts")).unwrap();
-        let bootstrap = repo.path().join("scripts/setup-child.sh");
+        let bootstrap = repo.path().join("scripts/bootstrap-child.sh");
         fs::write(&bootstrap, "#!/bin/sh\nexit 0\n").unwrap();
         fs::set_permissions(&bootstrap, fs::Permissions::from_mode(0o755)).unwrap();
 
@@ -143,20 +143,20 @@ printf x >> "$JIG_CODEX_PROBE_COUNT"
     }
 
     fn install_blocking_bootstrap(&self) -> (PathBuf, PathBuf) {
-        let started = self.repo.path().join("setup-child-started");
-        let delayed = self.repo.path().join("setup-child-delayed");
-        let bootstrap = self.repo.path().join("scripts/setup-child.sh");
+        let started = self.repo.path().join("bootstrap-child-started");
+        let delayed = self.repo.path().join("bootstrap-child-delayed");
+        let bootstrap = self.repo.path().join("scripts/bootstrap-child.sh");
         fs::write(
             &bootstrap,
             r#"#!/bin/sh
-	printf 'setup child progress sentinel\n'
+	printf 'bootstrap child progress sentinel\n'
 	i=0
 	while [ "$i" -lt 5000 ]; do
 	  printf 'bounded progress payload\n'
 	  i=$((i + 1))
 	done
-	printf started > "$JIG_SETUP_CHILD_STARTED"
-	(sleep 1; printf leaked > "$JIG_SETUP_DELAYED_MARKER") &
+	printf started > "$JIG_BOOTSTRAP_CHILD_STARTED"
+	(sleep 1; printf leaked > "$JIG_BOOTSTRAP_DELAYED_MARKER") &
 	wait
 "#,
         )
@@ -221,19 +221,19 @@ fn cli_agent_doctor_reuses_outer_signal_session() {
 }
 
 #[test]
-fn interrupted_setup_reaps_its_owned_bootstrap_tree() {
+fn interrupted_bootstrap_reaps_its_owned_process_tree() {
     let fixture = AgentDoctorFixture::new();
     let (started, delayed) = fixture.install_blocking_bootstrap();
     let mut command = fixture.command();
     command.env_remove("BASH_ENV");
     let mut child = command
-        .arg("setup")
-        .env("JIG_SETUP_CHILD_STARTED", &started)
-        .env("JIG_SETUP_DELAYED_MARKER", &delayed)
+        .arg("bootstrap")
+        .env("JIG_BOOTSTRAP_CHILD_STARTED", &started)
+        .env("JIG_BOOTSTRAP_DELAYED_MARKER", &delayed)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn production Jig setup binary");
+        .expect("spawn production Jig bootstrap binary");
 
     let deadline = Instant::now() + Duration::from_secs(5);
     while !started.exists() {
@@ -253,12 +253,12 @@ fn interrupted_setup_reaps_its_owned_bootstrap_tree() {
                 .read_to_end(&mut stderr)
                 .unwrap();
             panic!(
-                "setup exited with {status} before its bootstrap child started\nstdout:\n{}\nstderr:\n{}",
+                "bootstrap exited with {status} before its bootstrap child started\nstdout:\n{}\nstderr:\n{}",
                 String::from_utf8_lossy(&stdout),
                 String::from_utf8_lossy(&stderr)
             );
         }
-        assert!(Instant::now() < deadline, "setup bootstrap did not start");
+        assert!(Instant::now() < deadline, "bootstrap did not start");
         std::thread::sleep(Duration::from_millis(10));
     }
     // SAFETY: `child.id()` names the still-live process checked above, and
@@ -268,18 +268,18 @@ fn interrupted_setup_reaps_its_owned_bootstrap_tree() {
     let output = wait_for_output(child, Duration::from_secs(5));
     assert!(
         !output.status.success(),
-        "interrupted setup unexpectedly succeeded\nstdout:\n{}\nstderr:\n{}",
+        "interrupted bootstrap unexpectedly succeeded\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("setup child progress sentinel"),
-        "interrupted setup discarded buffered child progress\nstderr:\n{stderr}"
+        stderr.contains("bootstrap child progress sentinel"),
+        "interrupted bootstrap discarded buffered child progress\nstderr:\n{stderr}"
     );
     std::thread::sleep(Duration::from_millis(1_250));
     assert!(
         !delayed.exists(),
-        "setup interruption left a bootstrap descendant running"
+        "bootstrap interruption left a bootstrap descendant running"
     );
 }

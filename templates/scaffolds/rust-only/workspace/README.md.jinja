@@ -12,14 +12,13 @@ Prerequisites: Rust <<[ rust_version ]>> or newer.
 
 ## Setup and checks
 
-Run `scripts/jig setup` on a fresh checkout. Select checks below for the affected
-behavior; a routine change does not require running the entire list or opening a
-Jig work plan.
+On a fresh checkout, run `scripts/jig doctor`. If it reports missing agent tooling, follow the registration steps from `scripts/jig agent doctor`. Install dependencies with `scripts/jig bootstrap` and verify the harness with `scripts/jig check contract`. Select further checks for the files you changed.
 [% if file_budget_policy_enabled %]`scripts/jig file-budget audit` provides standalone diagnostics with no runs.
 [% endif %]
 
 ```sh
-scripts/jig setup
+scripts/jig doctor
+scripts/jig bootstrap
 scripts/jig check fmt
 scripts/jig check clippy
 scripts/jig check test
@@ -27,7 +26,7 @@ scripts/jig check test-locked
 scripts/jig check contract
 ```
 
-Setup creates `Cargo.lock`; commit it so locked checks and CI use the same dependency resolution.
+Bootstrap creates `Cargo.lock`; commit it so locked checks and CI use the same dependency resolution.
 
 The workspace enables Clippy's `cognitive_complexity` nursery lint with a threshold of 20 and its `mod_module_files` restriction lint to reject `mod.rs` module layouts. Clippy describes the complexity score as a heuristic rather than an objective measurement. The strict `scripts/jig check clippy` command checks all targets and features, treats all warnings as failures, and explicitly denies `mod_module_files`, so the layout policy still applies to feature-gated modules and if a workspace member forgets to inherit workspace lints. Clippy checks compiled workspace targets rather than every tracked Rust file or code selected only on another target platform; adjust or remove this project-owned policy when it does not fit the codebase.
 [% if artifact_kind == "cli" %]

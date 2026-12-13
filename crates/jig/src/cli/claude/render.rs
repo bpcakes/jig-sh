@@ -12,11 +12,16 @@ pub(in crate::cli) fn homes_summary(value: &Value) -> String {
         for home in homes {
             let marker = if home["current"] == true { "*" } else { " " };
             lines.push(format!(
-                "  {marker} {}  {}{}",
+                "  {marker} {}  {}{}{}",
                 text(&home["name"]),
                 text(&home["path"]),
                 if home["default_config"] == true {
                     " [default config]"
+                } else {
+                    ""
+                },
+                if home["auto_excluded"] == true {
+                    " [excluded from --auto]"
                 } else {
                     ""
                 }
@@ -136,5 +141,32 @@ mod tests {
         );
         assert_eq!(summary.matches("Account:").count(), 1, "{summary}");
         assert!(summary.contains("      Plan: pro"), "{summary}");
+    }
+
+    #[test]
+    fn homes_summary_marks_auto_excluded_homes() {
+        let summary = homes_summary(&json!({
+            "homes": [
+                {"name": "claude", "path": "/tmp/ExampleHome/.claude", "default_config": true, "current": true, "auto_excluded": true},
+                {"name": "claude-reserved", "path": "/tmp/ExampleHome/.claude-reserved", "default_config": false, "current": false, "auto_excluded": true},
+                {"name": "claude-work", "path": "/tmp/ExampleHome/.claude-work", "default_config": false, "current": false, "auto_excluded": false}
+            ]
+        }));
+        assert!(
+            summary.contains(
+                "  * claude  /tmp/ExampleHome/.claude [default config] [excluded from --auto]"
+            ),
+            "{summary}"
+        );
+        assert!(
+            summary.contains(
+                "    claude-reserved  /tmp/ExampleHome/.claude-reserved [excluded from --auto]"
+            ),
+            "{summary}"
+        );
+        assert!(
+            summary.contains("    claude-work  /tmp/ExampleHome/.claude-work\n"),
+            "{summary}"
+        );
     }
 }

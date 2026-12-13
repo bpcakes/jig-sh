@@ -3,6 +3,12 @@
 
 use std::process::Command;
 
+/// Makes the child exec the literal program itself, from `pre_exec`.
+///
+/// The prepared command must be spawned by the owned-process runner on the
+/// thread that calls this. Because this callback replaces the child before
+/// later `pre_exec` callbacks run, on Linux it also arms the parent-death
+/// signal that the owned-process runner would otherwise arm.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn prepare(command: &mut Command) -> std::io::Result<()> {
     use std::{
@@ -63,12 +69,23 @@ pub fn prepare(command: &mut Command) -> std::io::Result<()> {
         })
         .collect::<std::io::Result<Vec<_>>>()?;
     let input = ExecInput::new(paths, argv, env, path_search);
+    // This callback replaces the child before any `pre_exec` callback that the
+    // owned-process runner registers later, including its parent-death signal.
+    // Arm that signal here instead, against the supervisor that spawns the child.
+    #[cfg(target_os = "linux")]
+    // SAFETY: getpid only reads this process's identity.
+    let parent = unsafe { libc::getpid() };
     // SAFETY: all allocation and environment access happens above, before fork.
-    // The callback uses only immutable owned C strings, execve, and errno access.
+    // The callback uses only immutable owned C strings, prctl, getppid, execve,
+    // and errno access.
     // It either replaces the child or returns a raw OS error; it never falls
     // through to std's execvp, which may interpret an ENOEXEC file as shell text.
     unsafe {
-        command.pre_exec(move || input.execute());
+        command.pre_exec(move || {
+            #[cfg(target_os = "linux")]
+            jig_owned_process::unix::set_parent_death_signal(parent)?;
+            input.execute()
+        });
     }
     Ok(())
 }
@@ -271,5 +288,41 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn literal_exec_arms_parent_death_signal_before_replacing_the_child() {
+        use std::os::unix::process::ExitStatusExt;
+        use std::time::{Duration, Instant};
+
+        // Linux delivers the parent-death signal when the spawning thread
+        // exits, so a child spawned on a short-lived thread is killed only if
+        // the signal was armed before the literal exec replaced it.
+        let mut child = std::thread::spawn(|| {
+            let mut command = Command::new("sleep");
+            command.arg("30");
+            prepare(&mut command).unwrap();
+            command.spawn().unwrap()
+        })
+        .join()
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break Some(status);
+            }
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(
+            status.and_then(|status| status.signal()),
+            Some(libc::SIGKILL),
+            "the literal child outlived the thread that spawned it"
+        );
     }
 }

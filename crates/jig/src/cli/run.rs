@@ -5,7 +5,6 @@ use super::bootstrap_run::{
 };
 use super::codex::run::run_codex_command;
 use super::output::print_json;
-use super::setup_run::run_setup_command;
 use super::structured_error::{
     is_json_output_already_emitted, is_structured_json_failure, json_error_payload,
     json_output_already_emitted, json_reported_error,
@@ -51,7 +50,6 @@ fn run_command(cli: Cli) -> Result<()> {
             RuntimeDispatch::tool(RuntimeCommand::Bootstrap),
             json_output,
         ),
-        CommandKind::Setup => run_setup_command(json_output),
         CommandKind::Check(opts) => dispatch_runtime(opts.into_dispatch()?, json_output),
         CommandKind::Run(opts) => dispatch_runtime(opts.into_dispatch()?, json_output),
         CommandKind::FileBudget(command) => {

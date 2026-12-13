@@ -92,13 +92,14 @@ they depend on.
 Prerequisites: [% if backend_language == "go" %]Go 1.26 or newer[% else %]Rust 1.94 or newer[% endif %], Node <<[ node_version ]>> or newer, and <<[ package_manager ]>> (`<<[ package_manager_spec ]>>`).[% if db == "postgres" %] Disposable PostgreSQL integration tests also require Docker.[% endif %]
 
 ```sh
+scripts/jig doctor
 <<[ web_run_command ]>> bootstrap
-scripts/jig setup
+scripts/jig check contract
 ```
 
 `<<[ web_run_command ]>> bootstrap` runs `scripts/jig bootstrap`: it fetches backend dependencies and installs every frontend workspace dependency[% if backend_language == "go" %], then prepares sqlc and API client code from the local schemas[% endif %]. A fresh init intentionally has no lockfile, so do not start with `<<[ web_install_command ]>>`; frozen installation is only valid after bootstrap has created the first lock. Commit the generated [% if package_manager == "npm" %]`package-lock.json`[% elif package_manager == "pnpm" %]`pnpm-lock.yaml`[% elif package_manager == "yarn" %]`yarn.lock`[% else %]`bun.lock`[% endif %]. Bootstrap does not require a database or application/provider credentials and does not initialize a database. Private dependency registries may still require their own authentication.
 
-`scripts/jig setup` runs that same bootstrap, configures agent tooling, and verifies the harness with doctor. [% if db != "none" %]It leaves application database initialization to the explicit command below.[% endif %]
+If doctor reports missing agent tooling, follow the registration steps from `scripts/jig agent doctor`.
 
 [% if db != "none" %]
 Configure the application database, then initialize it explicitly:

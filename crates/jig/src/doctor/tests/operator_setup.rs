@@ -125,7 +125,7 @@ fn uninitialized_vault_check_is_operator_only_in_doctor_runs() {
     assert!(fix.contains("never choose or handle the passphrase"));
 
     let _cwd = CurrentDirGuard::set(&repo);
-    let report = run_with_cancellation(&|| false).unwrap();
+    let report = run().unwrap();
 
     assert_eq!(report["ok"], true, "{report:#}");
     assert_eq!(check_by_id(&report, "vault")["operator_only"], true);

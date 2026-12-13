@@ -85,6 +85,7 @@ impl AgentProvider for Agy {
             .map(|(name, home)| Choice {
                 path: home.path().to_owned(),
                 current: home.is_native(),
+                auto_excluded: false,
                 name,
                 details: vec![(
                     "Configuration".into(),

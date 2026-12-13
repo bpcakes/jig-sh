@@ -1388,7 +1388,6 @@ version = "0.9.5-dev"
 dependencies = [
  "anyhow",
  "clap",
- "dotenvy",
  "fs4",
  "globset",
  "jig-commands",

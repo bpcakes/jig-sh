@@ -81,11 +81,13 @@ The root/member Cargo manifests, root `clippy.toml`, seed source, member `AGENTS
 After init, run:
 
 ```sh
-scripts/jig setup
+scripts/jig doctor
+scripts/jig bootstrap
+scripts/jig check contract
 scripts/jig check test
 ```
 
-Setup creates `Cargo.lock`; commit it for either preset so locked checks and CI use the same dependency resolution.
+Bootstrap creates `Cargo.lock`; commit it for either preset so locked checks and CI use the same dependency resolution.
 
 Unreleased binaries render from checked-in embedded project and scaffold snapshots when `--template` is omitted. Template maintainers must refresh both generated snapshot sources with `JIG_REFRESH_EMBEDDED_TEMPLATE_SNAPSHOT=1 cargo check -p jig-bootstrap` after changing either template tree; do not edit the generated snapshot copies independently. Release builds package those snapshots, and acceptance tests compare their raw files and rendered Rust-only output with live template rendering.
 
@@ -152,7 +154,7 @@ Generated Go repositories use the root `go.mod` as their Go toolchain authority.
 - `schema_dump_enabled`: when `true` and `sqlx_enabled` is also `true`, the template renders schema dump and schema freshness commands; when SQLx is disabled, this is rendered as `false`. New init/adopt answers reject explicitly setting this to `true` while SQLx is disabled; `jig update --recopy` normalizes legacy SQLx-disabled configs back to `false`.
 - `schema_dump_command`: command behind `scripts/jig sqlx schema dump` when `sqlx_enabled` and `schema_dump_enabled` are both `true`
 - `sqlx_check_command`: command behind `scripts/jig check sqlx` when `sqlx_enabled` is `true`
-- `bootstrap_command`: implementation behind `scripts/jig bootstrap`; `scripts/jig setup` invokes it between an initial doctor pass and minimum agent/contract verification. The generated harness-only default runs `cargo fetch` only when a root `Cargo.toml` exists, otherwise exits 0 with a stdout note. Generated package `bootstrap` scripts call the same Jig command. Rust bootstrap fetches Cargo dependencies and installs frontend dependencies. Go bootstrap tidies modules, installs frontend dependencies, and prepares sqlc/API client code from local schemas. Neither generated bootstrap requires application database/provider credentials or initializes a database. Database initialization is explicit: run `bash scripts/setup-database.sh` (or the package `database:setup` script) after exporting a nonempty `DATABASE_URL` or configuring the backend `.env`. An empty or unrelated `.env` fails before starting the application. The script creates or reuses the database and applies SQLx or Goose migrations using the configured role's existing authority; it never creates roles or grants permissions. `test:postgres` independently proves migrations and generated queries against a disposable database. These commands and scripts are project-owned after init, so update/recopy preserve overrides; existing projects can move database initialization out of their authored bootstrap command explicitly. See [migrating existing database bootstrap commands](developer-ux.md#migrating-existing-database-bootstrap-commands) for the upgrade steps. If a root `Cargo.toml` exists, Cargo errors are surfaced instead of skipped.
+- `bootstrap_command`: implementation behind `scripts/jig bootstrap`. The generated harness-only default runs `cargo fetch` only when a root `Cargo.toml` exists, otherwise exits 0 with a stdout note. Generated package `bootstrap` scripts call the same Jig command. Rust bootstrap fetches Cargo dependencies and installs frontend dependencies. Go bootstrap tidies modules, installs frontend dependencies, and prepares sqlc/API client code from local schemas. Neither generated bootstrap requires application database/provider credentials or initializes a database. Database initialization is explicit: run `bash scripts/setup-database.sh` (or the package `database:setup` script) after exporting a nonempty `DATABASE_URL` or configuring the backend `.env`. An empty or unrelated `.env` fails before starting the application. The script creates or reuses the database and applies SQLx or Goose migrations using the configured role's existing authority; it never creates roles or grants permissions. `test:postgres` independently proves migrations and generated queries against a disposable database. These commands and scripts are project-owned after init, so update/recopy preserve overrides; existing projects can move database initialization out of their authored bootstrap command explicitly. See [migrating existing database bootstrap commands](developer-ux.md#migrating-existing-database-bootstrap-commands) for the upgrade steps. If a root `Cargo.toml` exists, Cargo errors are surfaced instead of skipped.
 - `dev_command`: legacy project-owned dev command preserved only for older renders; `scripts/jig dev` uses `[dev]` and `[[dev.apps]]`
 - `rust_fmt_check_command`: implementation behind `scripts/jig check fmt`; the generated default exits 0 with a stdout note when no root `Cargo.toml` exists, and otherwise surfaces Cargo errors
 - `rust_clippy_command`: implementation behind `scripts/jig check clippy`; the generated default exits 0 with a stdout note when no root `Cargo.toml` exists, and otherwise surfaces Cargo errors
@@ -509,7 +511,7 @@ The selected Codex account details and `codex homes --usage` also show **Banked 
 
 After upgrading Jig in an existing repository, run `scripts/jig update --recopy` to refresh its generated launcher. Upgrading only the runtime leaves older launchers changing to the repository root before starting Claude; this also changes how relative HOME paths resolve. The refreshed launcher preserves the directory where you invoked it.
 
-Use `scripts/jig claude homes` to list `~/.claude`, `~/.claude-*`, and the directory selected by `CLAUDE_CONFIG_DIR`, including a current directory outside those conventional locations. Symlink aliases are deduplicated within directory discovery. Discovery reads directory metadata only; it does not launch Claude, read credentials, or fetch account or usage data. Missing explicit overrides and unreadable candidates appear as warnings. An unset or empty `CLAUDE_CONFIG_DIR` selects `~/.claude` as current.
+Use `scripts/jig claude homes` to list `~/.claude`, `~/.claude-*`, and the directory selected by `CLAUDE_CONFIG_DIR`, including a current directory outside those conventional locations. Symlink aliases are deduplicated within directory discovery. Discovery reads directory metadata only; it does not launch Claude, read credentials, or fetch account or usage data. Missing explicit overrides and unreadable candidates appear as warnings. An unset or empty `CLAUDE_CONFIG_DIR` selects `~/.claude` as current. Create an empty `.jig-no-auto` file inside a Claude home directory to exclude it from `jig claude launch --auto`: `jig claude homes` marks it `[excluded from --auto]` (and `auto_excluded: true` in `--json`), while explicit `HOME` launches, the interactive picker, `jig claude homes --usage`, and `jig claude resume` still work with it. A non-regular `.jig-no-auto` entry, or one whose metadata cannot be inspected, fails closed by keeping the home excluded from `--auto` and reporting a warning.
 
 Use `scripts/jig claude launch [HOME]` to run Claude with a selected configuration home. Named alternate homes and explicit paths must already exist and set `CLAUDE_CONFIG_DIR`. `work` and `claude-work` resolve to `~/.claude-work`; `claude` and `default` select the native default by unsetting `CLAUDE_CONFIG_DIR`. Claude stores its global app configuration at `~/.claude.json` in that mode; setting the variable explicitly instead selects a `.claude.json` inside the chosen directory. Therefore an explicit `~/.claude` path sets the override, while the aliases preserve the native default. When the current override points to the default directory, listing and the picker show both modes; `[default config]` identifies the native mode. Exact discovered names are also accepted. Absolute paths, `~/...`, and explicit relative paths such as `./work` resolve directly without discovery. Bare names never select a same-named directory in the working directory. The native default is always listed and available in the picker, even before `~/.claude` exists; Claude creates its own configuration as needed on launch. Without HOME, an interactive terminal opens the same full-screen home picker as Codex: arrows or `j`/`k` move, `/` searches, Tab switches to the details pane, `r` refreshes usage, Enter launches, and Esc or `q` cancels; the mouse works as in the Codex picker. The Claude details pane shows the selected configuration mode and `CLAUDE_CONFIG_DIR`, then loads subscription limits in the background. The same quota and projection display as Codex shows five-hour and weekly remaining percentages and reset countdowns; available Sonnet/Opus windows and model-scoped weekly allowances such as Fable appear in the details pane. Enter can launch while inspection is loading or unavailable. The same fleet-capacity panel and forecast as Codex (see [Codex Homes](#codex-homes)) pools the five-hour and weekly windows of the `claude` subscription bucket across distinct accounts; Sonnet, Opus, and other model-scoped allowances stay per-account and outside the forecast. Accounts pool by the login's rate-limit tier rather than its `max` subscription type: different tiers are refused as mixed capacities, and a login that does not record its tier is excluded as `unknown plan capacity`. When the usage endpoint reports a subscription window with zero utilization and an explicitly null reset, the shape observed for an account that has not used that window since it last ended, Jig reports the window as not started and the forecast counts its full allowance. That endpoint behavior is undocumented; an omitted or unreadable reset keeps the account out of the forecast. Banked resets are a Codex concept and are not mentioned. Noninteractive and JSON callers must specify HOME or use `--auto` (see [Automatic home selection](#automatic-home-selection)).
 
@@ -573,9 +575,14 @@ Before returning a unique match and again immediately before launch, Jig recheck
 
 Use `jig codex launch --auto`, `jig claude launch --auto`, or `jig agy launch --auto` to select a home
 without a picker, login, or waiting on a Keychain prompt. `--auto` conflicts
-with an explicit HOME. Choose only among homes you are willing to use for the
-task: this first version considers every discovered home, including the current
-override.
+with an explicit HOME. Automatic selection considers discovered homes, including
+the current override; for Claude, place an empty `.jig-no-auto` marker file
+inside any home directory you want to reserve from `--auto` (for example,
+`touch ~/.claude-reserved/.jig-no-auto`). Excluded homes are skipped before
+credential or usage inspection, reported with `assessment.reason: "excluded"` in
+`--dry-run --json`, and still launchable when passed explicitly as `HOME`. If
+excluded homes leave no eligible candidate, `--auto` fails with exit status 1
+and reports that excluded homes were skipped.
 
 ```sh
 jig codex launch --auto
@@ -610,7 +617,7 @@ usage for every returned window. Missing or null durations and reset times retai
 the reported usage. A supplied duration must be valid; a supplied reset must be
 valid and in the future. When both are known, the implied window start must not
 be in the future. Signed-out,
-exhausted, unavailable, malformed, and reset-expired samples are ineligible.
+excluded, exhausted, unavailable, malformed, and reset-expired samples are ineligible.
 Malformed Claude and Antigravity windows retain an invalid marker alongside valid quotas, so
 usage remains visible even when a home cannot be selected automatically. Inspection
 uses a 10-second cooperative deadline; owned subprocess cleanup completes before
@@ -1441,8 +1448,7 @@ run-journal restore refuses while any current run is nonterminal or any current
 run worker still holds its lease; an identical checksum no-op remains safe.
 Existing legacy files under
 `.agent/state/archive/` are left untouched and reported by diagnostics.
-`state export receipts` was removed, and the hidden `--include-runs` flag is
-accepted but has no effect.
+`state export receipts` was removed.
 
 Maintenance backups and archives under `.agent/.cache/` are local, ignored
 recovery aids rather than durable or off-machine backups. Copy an artifact to

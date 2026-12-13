@@ -101,3 +101,18 @@ fn invalid_usage_stays_unknown_and_tui_keeps_reset_status() {
     assert_eq!(window.usage_detail(), "125% used · 0% left · ? window");
     assert_eq!(window.reset_label_at(100), "reset unknown");
 }
+
+#[test]
+fn only_an_explicitly_unstarted_window_gets_the_first_use_label() {
+    let mut sample = json!({"used_percent": 0, "resets_at": null});
+    let reset = |value: &Value| {
+        RateLimitWindow::from_value(value)
+            .unwrap()
+            .reset_label_at(100)
+    };
+    assert_eq!(reset(&sample), "reset unknown");
+    sample["started"] = json!(false);
+    assert_eq!(reset(&sample), "not started");
+    sample["resets_at"] = json!(160);
+    assert_eq!(reset(&sample), "resets in 1m");
+}

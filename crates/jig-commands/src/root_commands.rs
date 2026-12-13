@@ -136,7 +136,6 @@ root_commands! {
     ADOPT = Adopt: "adopt", GetStarted, 30, CapabilityOnly;
     UPDATE = Update: "update", GetStarted, 40, CapabilityOnly;
     BOOTSTRAP = Bootstrap: "bootstrap", GetStarted, 50, Repository;
-    SETUP = Setup: "setup", GetStarted, 55, Repository;
     DOCTOR = Doctor: "doctor", GetStarted, 60, CapabilityOnly;
     INFO = Info: "info", GetStarted, 70, Repository;
 

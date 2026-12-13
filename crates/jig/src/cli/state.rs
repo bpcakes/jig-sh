@@ -63,11 +63,6 @@ pub(crate) struct StateArchiveOpts {
     )]
     pub(crate) before: String,
 
-    /// Runs are the only stream archived; the flag is accepted so existing
-    /// invocations keep working.
-    #[arg(long, hide = true)]
-    pub(crate) include_runs: bool,
-
     #[arg(long, help = "Report what would be archived without rewriting state")]
     pub(crate) dry_run: bool,
 }
@@ -120,7 +115,6 @@ mod tests {
     fn state_archive_conversion_preserves_cutoff_and_dry_run() {
         let request: command::StateCommand = StateCommand::Archive(StateArchiveOpts {
             before: "2026-01-01".into(),
-            include_runs: true,
             dry_run: true,
         })
         .into();

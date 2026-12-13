@@ -2,8 +2,6 @@ use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use ulid::Ulid;
 
-#[allow(dead_code)]
-pub const BEADS_TRACKER_ROOT: &str = ".beads";
 const MAX_MANUAL_EXPORT_GUIDANCE_BYTES: usize = 4 * 1024;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -25,7 +23,6 @@ pub enum WorkTrackerExport {
     Manual,
 }
 
-#[allow(dead_code)]
 impl WorkTrackerConfig {
     pub(super) fn validate(&self) -> Result<()> {
         let Self::Beads {
@@ -38,39 +35,6 @@ impl WorkTrackerConfig {
             validate_manual_export_guidance(guidance)?;
         }
         Ok(())
-    }
-
-    pub const fn kind(&self) -> &'static str {
-        match self {
-            Self::Beads { .. } => "beads",
-        }
-    }
-
-    pub fn workspace_id(&self) -> &str {
-        match self {
-            Self::Beads { workspace_id, .. } => workspace_id,
-        }
-    }
-
-    pub const fn root(&self) -> &'static str {
-        match self {
-            Self::Beads { .. } => BEADS_TRACKER_ROOT,
-        }
-    }
-
-    pub const fn export(&self) -> WorkTrackerExport {
-        match self {
-            Self::Beads { export, .. } => *export,
-        }
-    }
-
-    pub fn manual_export_guidance(&self) -> Option<&str> {
-        match self {
-            Self::Beads {
-                manual_export_guidance,
-                ..
-            } => manual_export_guidance.as_deref(),
-        }
     }
 }
 
@@ -133,12 +97,14 @@ mod tests {
             serde_json::to_value(&implicit).unwrap(),
             serde_json::to_value(&explicit).unwrap()
         );
-        let tracker = implicit.tracker.as_ref().unwrap();
-        assert_eq!(tracker.kind(), "beads");
-        assert_eq!(tracker.workspace_id(), WORKSPACE_ID);
-        assert_eq!(tracker.root(), ".beads");
-        assert_eq!(tracker.export(), WorkTrackerExport::Manual);
-        assert_eq!(tracker.manual_export_guidance(), None);
+        assert_eq!(
+            implicit.tracker,
+            Some(WorkTrackerConfig::Beads {
+                workspace_id: WORKSPACE_ID.to_owned(),
+                export: WorkTrackerExport::Manual,
+                manual_export_guidance: None,
+            })
+        );
     }
 
     #[test]
@@ -148,8 +114,15 @@ mod tests {
         ));
 
         config.validate().unwrap();
+        let Some(WorkTrackerConfig::Beads {
+            manual_export_guidance,
+            ..
+        }) = &config.tracker
+        else {
+            panic!("expected a beads tracker");
+        };
         assert_eq!(
-            config.tracker.as_ref().unwrap().manual_export_guidance(),
+            manual_export_guidance.as_deref(),
             Some("Run the repository export helper.")
         );
     }
