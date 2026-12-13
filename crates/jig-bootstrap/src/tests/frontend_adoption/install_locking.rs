@@ -1,5 +1,7 @@
 use super::*;
 
+mod worker;
+
 #[cfg(unix)]
 #[test]
 fn generated_web_checks_use_ignore_workspace_and_track_parent_config_for_standalone_pnpm() {
@@ -910,7 +912,10 @@ case "${1:-}" in
     if [ -f "$INSTALL_COUNT" ]; then count="$(cat "$INSTALL_COUNT")"; fi
     printf '%s\n' "$((count + 1))" > "$INSTALL_COUNT"
     : > "$INSTALL_ACTIVE"
-    sleep 0.25
+    while [ ! -f "$INSTALL_RELEASE" ]; do
+      [ -f "$INSTALL_ACTIVE" ] || exit 1
+      sleep 0.01
+    done
     mkdir -p node_modules/test-package
     printf '%s\n' '{"name":"test-package"}' > node_modules/test-package/package.json
     rm -f "$INSTALL_ACTIVE"
@@ -924,6 +929,7 @@ esac
 
     let install_count = repo.join("install-count");
     let install_active = repo.join("install-active");
+    let install_release = repo.join("install-release");
     let mut path = OsString::from(fake_bin.as_os_str());
     path.push(":");
     path.push(std::env::var_os("PATH").unwrap_or_default());
@@ -935,6 +941,7 @@ esac
             .env("PATH", &path)
             .env("INSTALL_COUNT", &install_count)
             .env("INSTALL_ACTIVE", &install_active)
+            .env("INSTALL_RELEASE", &install_release)
             .env("JIG_WEB_INSTALL_LOCK_UNRESOLVED_ATTEMPTS", "1")
             .env("JIG_WEB_INSTALL_LOCK_POLL_SECONDS", "0.01")
             .stdout(std::process::Stdio::piped())
@@ -942,19 +949,13 @@ esac
         command
     };
 
-    let mut first_command = command();
-    first_command.env("TZ", "Europe/Prague");
-    let first = first_command.spawn().unwrap();
-    for _ in 0..200 {
-        if install_active.exists() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    assert!(install_active.exists(), "first install never became active");
+    let mut first = command().env("TZ", "Europe/Prague").spawn().unwrap();
+    worker::wait_for_marker(&mut first, &install_active);
     let mut second_command = command();
     second_command.env("TZ", "America/Los_Angeles");
-    let second = second_command.spawn().unwrap();
+    let second = worker::start_waiter(second_command, &repo.join("waiting-for-live-owner"));
+    assert!(install_active.is_file());
+    fs::write(&install_release, "release\n").unwrap();
     let first = first.wait_with_output().unwrap();
     let second = second.wait_with_output().unwrap();
     for (name, output) in [("first", first), ("second", second)] {
@@ -1000,31 +1001,6 @@ esac
 }
 
 #[cfg(unix)]
-fn wait_for_path(path: &Path) -> bool {
-    for _ in 0..500 {
-        if path.exists() {
-            return true;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    false
-}
-
-#[cfg(unix)]
-fn wait_for_child(child: &mut std::process::Child) -> Option<std::process::ExitStatus> {
-    for _ in 0..500 {
-        let status = child.try_wait().unwrap();
-        if status.is_some() {
-            return status;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-    None
-}
-
-#[cfg(unix)]
 fn assert_install_worker_script_contract(checker: &str) {
     let start_worker = checker
         .split_once("start_install_worker() {")
@@ -1063,17 +1039,6 @@ fn assert_install_worker_script_contract(checker: &str) {
         ],
     );
     assert_text_contains_none(handoff, &["attempt -lt 500"]);
-}
-
-#[cfg(unix)]
-fn kill_parent_after_worker_starts(child: &std::process::Child, install_started: &Path) -> bool {
-    let started = wait_for_path(install_started);
-    if started {
-        unsafe {
-            libc::kill(child.id() as i32, libc::SIGKILL);
-        }
-    }
-    started
 }
 
 #[cfg(unix)]
@@ -1160,7 +1125,11 @@ case "${1:-}" in
     if [ -f "$INSTALL_COUNT" ]; then count="$(cat "$INSTALL_COUNT")"; fi
     printf '%s\n' "$((count + 1))" > "$INSTALL_COUNT"
     : > "$INSTALL_STARTED"
-    while [ ! -f "$INSTALL_RELEASE" ]; do sleep 0.01; done
+    while [ ! -f "$INSTALL_RELEASE" ]; do
+      # Also exit if a failed test tears down the fixture before release.
+      [ -d "$INSTALL_ACTIVE" ] || exit 1
+      sleep 0.01
+    done
     mkdir -p node_modules/test-package
     printf '%s\n' '{"name":"test-package"}' > node_modules/test-package/package.json
     ;;
@@ -1201,24 +1170,23 @@ esac
     };
 
     let mut first = command().spawn().unwrap();
-    let started = kill_parent_after_worker_starts(&first, &install_started);
-    let _ = first.wait();
-    let mut second = command().spawn().unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(200));
-    let overlap_before_release = install_overlap.exists();
-    fs::write(&install_release, "release\n").unwrap();
+    worker::wait_for_marker(&mut first, &install_started);
+    first.kill().unwrap();
+    first.wait().unwrap();
 
-    let second_status = wait_for_child(&mut second);
-
-    assert!(started, "installer worker never started");
+    let mut second = worker::start_waiter(command(), &repo.join("waiting-after-kill"));
+    assert!(install_active.is_dir(), "orphaned installer stopped early");
     assert!(
-        !overlap_before_release,
+        !install_overlap.exists(),
         "second install overlapped the orphaned worker"
     );
+    fs::write(&install_release, "release\n").unwrap();
+    let second_status = worker::wait_for_exit(&mut second, "orphaned install handoff");
     assert!(
-        second_status.unwrap().success(),
-        "waiting install wrapper failed"
+        second_status.success(),
+        "waiting install wrapper failed with {second_status}"
     );
+    assert!(!install_overlap.exists());
     assert_eq!(fs::read_to_string(&install_count).unwrap().trim(), "1");
     assert!(!repo.join(".agent/tmp/web-dependencies.lock").exists());
     assert!(
@@ -1242,24 +1210,21 @@ esac
     );
 
     let mut interrupted = command().spawn().unwrap();
-    let interrupted_started = wait_for_path(&install_started);
-    assert!(
-        interrupted_started,
-        "signal-interrupted installer worker never started"
-    );
+    worker::wait_for_marker(&mut interrupted, &install_started);
     assert_eq!(
         unsafe { libc::kill(interrupted.id() as i32, libc::SIGTERM) },
         0,
         "could not signal dependency-install coordinator"
     );
-    let interrupted_status = wait_for_child(&mut interrupted);
+    let interrupted_status =
+        worker::wait_for_exit(&mut interrupted, "coordinator signal forwarding");
     assert!(
-        interrupted_status.is_some_and(|status| !status.success()),
+        !interrupted_status.success(),
         "signal-interrupted coordinator did not exit through its forwarding path"
     );
 
-    let mut waiting = command().spawn().unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(200));
+    let mut waiting = worker::start_waiter(command(), &repo.join("waiting-after-term"));
+    assert!(install_active.is_dir(), "surviving installer stopped early");
     assert!(
         waiting.try_wait().unwrap().is_none(),
         "a waiter stopped honoring the interrupted worker generation"
@@ -1271,10 +1236,10 @@ esac
     assert_eq!(fs::read_to_string(&install_count).unwrap().trim(), "1");
     fs::write(&install_release, "release\n").unwrap();
 
-    let waiting_status = wait_for_child(&mut waiting);
+    let waiting_status = worker::wait_for_exit(&mut waiting, "interrupted install handoff");
     assert!(
-        waiting_status.unwrap().success(),
-        "waiter failed after the interrupted install group exited"
+        waiting_status.success(),
+        "waiter failed after the interrupted install group exited with {waiting_status}"
     );
     assert_eq!(fs::read_to_string(&install_count).unwrap().trim(), "2");
     assert!(!install_overlap.exists());
