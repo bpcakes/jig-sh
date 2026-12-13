@@ -286,6 +286,41 @@ fn every_list_style_shows_whole_usage_and_names_the_projected_window() {
 }
 
 #[test]
+fn malformed_reset_cannot_hide_observed_claude_exhaustion() {
+    const NOW: u64 = 1_800_000_000;
+    for used in [100, 110] {
+        let mut app = claude_app(NOW);
+        app.apply_update_at(crate::HomeUpdate {
+            index: 0,
+            details: serde_json::json!({
+                "account":{"type":"claude.ai","email":"person@example.com"},
+                "status":"authenticated",
+                "rate_limits":[{
+                    "id":"claude",
+                    "primary":{"used_percent":used,"duration_minutes":300,"resets_at":null,"invalid":true},
+                    "secondary":{"used_percent":10,"duration_minutes":10080,"resets_at":NOW + 302400}
+                }]
+            }),
+        }, NOW);
+        let assessment = app.rows[0].usage_snapshot_assessment_at(NOW);
+        assert!(
+            matches!(
+                assessment.projection(),
+                Projection::Exhausted {
+                    role: crate::usage::WindowRole::FiveHour,
+                    ..
+                }
+            ),
+            "{assessment:?}"
+        );
+        assert!(assessment.recommendation().is_none());
+        let screen = render(&app, 120, 40, NOW).backend().to_string();
+        assert!(screen.contains("5h exhausted"), "{screen}");
+        assert!(screen.contains("reset unknown · partial data"), "{screen}");
+    }
+}
+
+#[test]
 fn details_lead_with_account_and_usage_before_the_home_identity() {
     const NOW: u64 = 1_800_000_000;
     let screen = render(&claude_app(NOW), 130, 30, NOW).backend().to_string();

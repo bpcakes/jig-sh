@@ -66,7 +66,7 @@ fn invalid_usage_stays_unknown_and_tui_keeps_reset_status() {
             used_percent,
             duration_minutes: Some(0),
             resets_at: Some(0),
-            not_started: false,
+            status: Default::default(),
         };
         assert_eq!(window.usage_amounts(), "usage unavailable");
         assert_eq!(window.usage_detail(), "usage unavailable · 0m window");
@@ -80,9 +80,24 @@ fn invalid_usage_stays_unknown_and_tui_keeps_reset_status() {
         used_percent: Some(125.0),
         duration_minutes: None,
         resets_at: None,
-        not_started: false,
+        status: Default::default(),
     };
     assert_eq!(window.usage_amounts(), "125% used · 0% left");
     assert_eq!(window.usage_detail(), "125% used · 0% left · ? window");
     assert_eq!(window.reset_label_at(100), "reset unknown");
+}
+
+#[test]
+fn only_an_explicitly_unstarted_window_gets_the_first_use_label() {
+    let mut sample = json!({"used_percent": 0, "resets_at": null});
+    let reset = |value: &Value| {
+        RateLimitWindow::from_value(value)
+            .unwrap()
+            .reset_label_at(100)
+    };
+    assert_eq!(reset(&sample), "reset unknown");
+    sample["started"] = json!(false);
+    assert_eq!(reset(&sample), "not started");
+    sample["resets_at"] = json!(160);
+    assert_eq!(reset(&sample), "resets in 1m");
 }
