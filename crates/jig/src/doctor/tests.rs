@@ -20,6 +20,8 @@ mod cargo_sqlx;
 mod context_checks;
 mod database_url;
 mod operator_setup;
+#[cfg(unix)]
+mod probe;
 mod probe_signal_session;
 mod programs;
 mod proxy;

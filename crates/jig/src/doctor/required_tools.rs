@@ -10,6 +10,7 @@ use serde_json::json;
 use super::cargo_sqlx::{cargo_sqlx_dispatch_issue, command_uses_cargo_sqlx};
 use super::check::{DoctorCheck, check};
 use super::environment::{DoctorEnvironment, DoctorProcessControl};
+use super::probe::ProbeRunner;
 use super::programs::{
     ProgramPathLookup, ProgramPresence, RequiredProgram, program_presence, reported_program,
     required_command_programs, resolve_program, search_path_is_cwd_independent,
@@ -57,6 +58,7 @@ pub(super) fn required_tools_check_with_environment_and_process_control(
     environment: &DoctorEnvironment,
     process_control: DoctorProcessControl<'_>,
 ) -> DoctorCheck {
+    let runner = ProbeRunner::new(ctx.root(), environment, process_control.cancellation);
     let mut tools = Vec::new();
     let mut missing = Vec::new();
     let mut incompatible = Vec::new();
@@ -295,9 +297,7 @@ pub(super) fn required_tools_check_with_environment_and_process_control(
                                     &executable,
                                     probe_style,
                                     requirement.driver,
-                                    ctx.root(),
-                                    environment,
-                                    process_control.cancellation,
+                                    &runner,
                                 );
                                 let (status, compatible, probe_detail) = match &probe {
                                     SqlxDriverProbe::Compatible => (

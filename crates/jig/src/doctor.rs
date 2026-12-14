@@ -24,6 +24,7 @@ mod check;
 mod context_checks;
 mod database_url;
 mod environment;
+mod probe;
 mod programs;
 mod proxy;
 mod required_tools;

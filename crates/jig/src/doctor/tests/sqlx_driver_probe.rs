@@ -1,4 +1,4 @@
-#[cfg(any(target_os = "linux", target_os = "macos", unix))]
+#[cfg(unix)]
 use std::env;
 #[cfg(unix)]
 use std::fs;
@@ -6,30 +6,26 @@ use std::fs;
 use std::path::Path;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::process::{Command, Stdio};
-#[cfg(any(target_os = "linux", target_os = "macos", unix))]
+#[cfg(unix)]
 use std::time::Duration;
 
-#[cfg(any(target_os = "linux", target_os = "macos", unix))]
+#[cfg(unix)]
 use tempfile::tempdir;
 #[cfg(unix)]
 use wait_timeout::ChildExt;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::support::owned_test_descendant_script;
-#[cfg(any(target_os = "linux", target_os = "macos", unix))]
+#[cfg(unix)]
 use super::support::write_test_executable;
 #[cfg(unix)]
 use crate::doctor::environment::DoctorEnvironment;
-use crate::doctor::sqlx_driver::SqlxDriver;
-#[cfg(any(target_os = "linux", target_os = "macos", unix))]
-use crate::doctor::sqlx_driver_probe::SqlxProbeStyle;
 #[cfg(unix)]
-use crate::doctor::sqlx_driver_probe::probe_sqlx_driver_with_timeout_and_environment_and_cancellation;
+use crate::doctor::probe::ProbeRunner;
+use crate::doctor::sqlx_driver::SqlxDriver;
 use crate::doctor::sqlx_driver_probe::{SqlxDriverProbe, classify_sqlx_driver_probe};
 #[cfg(unix)]
-use crate::doctor::sqlx_driver_probe::{
-    probe_sqlx_driver_with_timeout, probe_sqlx_driver_with_timeout_and_environment,
-};
+use crate::doctor::sqlx_driver_probe::{SqlxProbeStyle, probe_sqlx_driver};
 #[cfg(unix)]
 use crate::signal_supervision::SignalSession;
 #[cfg(unix)]
@@ -94,17 +90,21 @@ fn sqlx_driver_probe_invokes_shim_safely_and_times_out() {
     let _secret = EnvVarGuard::set("JIG_DOCTOR_TEST_SECRET", "must-not-be-inherited");
     let _database_url = EnvVarGuard::set("DATABASE_URL", "postgres://must-not-be-inherited");
     let temp = tempdir().unwrap();
+    let environment = DoctorEnvironment::default();
+    let probe =
+        |timeout| ProbeRunner::new(Path::new("/"), &environment, None).with_timeout(timeout);
+    let short_probe = probe(Duration::from_secs(1));
     let supported = temp.path().join("cargo-sqlx-supported");
     write_test_executable(
         &supported,
         "#!/bin/sh\n[ -z \"${JIG_DOCTOR_TEST_SECRET+x}\" ] || exit 8\n[ -z \"${DATABASE_URL+x}\" ] || exit 8\n[ \"$HOME\" = \"$TMPDIR\" ] || exit 8\n[ \"$HOME\" = \"$TMP\" ] || exit 8\n[ \"$HOME\" = \"$TEMP\" ] || exit 8\n[ \"$LC_ALL\" = C ] || exit 8\n[ \"$NO_COLOR\" = 1 ] || exit 8\n[ \"$1\" = sqlx ] || exit 9\nprintf '%s\\n' 'error: unknown value \"jig-doctor-invalid\" for ssl_mode'\nexit 1\n",
     );
     assert_eq!(
-        probe_sqlx_driver_with_timeout(
+        probe_sqlx_driver(
             &supported,
             SqlxProbeStyle::CargoSubcommand,
             SqlxDriver::Postgres,
-            Duration::from_secs(1)
+            &short_probe,
         ),
         SqlxDriverProbe::Compatible
     );
@@ -112,14 +112,18 @@ fn sqlx_driver_probe_invokes_shim_safely_and_times_out() {
     let direct = temp.path().join("sqlx-supported");
     write_test_executable(
         &direct,
-        "#!/bin/sh\n[ \"$1\" = migrate ] || exit 9\nexit 0\n",
+        r#"#!/bin/sh
+[ "$1" = migrate ] && [ "$2" = info ] && [ "$3" = --source ] || exit 9
+[ "$4" = "$HOME/migrations" ] && [ -d "$4" ] && [ . -ef "$HOME" ] || exit 10
+[ "$5" = --no-dotenv ] && [ "$6" = --database-url ] && [ "$7" = sqlite::memory: ] || exit 11
+"#,
     );
     assert_eq!(
-        probe_sqlx_driver_with_timeout(
+        probe_sqlx_driver(
             &direct,
             SqlxProbeStyle::Direct,
             SqlxDriver::Sqlite,
-            Duration::from_secs(1),
+            &short_probe,
         ),
         SqlxDriverProbe::Compatible
     );
@@ -137,17 +141,17 @@ fn sqlx_driver_probe_invokes_shim_safely_and_times_out() {
         ),
     );
     let broad_path = env::join_paths([tools.as_path(), unrelated.path()]).unwrap();
+    let broad_environment = DoctorEnvironment {
+        search_path: Some(broad_path),
+        ..DoctorEnvironment::default()
+    };
     assert_eq!(
-        probe_sqlx_driver_with_timeout_and_environment(
+        probe_sqlx_driver(
             &path_limited,
             SqlxProbeStyle::Direct,
             SqlxDriver::Sqlite,
-            Duration::from_secs(1),
-            repo.path(),
-            &DoctorEnvironment {
-                search_path: Some(broad_path),
-                ..DoctorEnvironment::default()
-            },
+            &ProbeRunner::new(repo.path(), &broad_environment, None)
+                .with_timeout(Duration::from_secs(1)),
         ),
         SqlxDriverProbe::Compatible
     );
@@ -155,13 +159,13 @@ fn sqlx_driver_probe_invokes_shim_safely_and_times_out() {
     let hanging = temp.path().join("cargo-sqlx-hanging");
     write_test_executable(&hanging, "#!/bin/sh\nwhile :; do :; done\n");
     assert!(matches!(
-        probe_sqlx_driver_with_timeout(
+        probe_sqlx_driver(
             &hanging,
             SqlxProbeStyle::CargoSubcommand,
             SqlxDriver::Sqlite,
-            Duration::from_millis(20)
+            &probe(Duration::from_millis(20))
         ),
-        SqlxDriverProbe::Indeterminate(reason) if reason.contains("timed out")
+        SqlxDriverProbe::Indeterminate(reason) if reason == "the driver probe timed out"
     ));
 
     let noisy = temp.path().join("cargo-sqlx-noisy");
@@ -169,16 +173,16 @@ fn sqlx_driver_probe_invokes_shim_safely_and_times_out() {
         &noisy,
         "#!/bin/sh\ni=0\nwhile [ \"$i\" -lt 5000 ]; do printf '0123456789abcdef0123456789abcdef' >&2; i=$((i + 1)); done\nexit 0\n",
     );
-    let noisy_probe = probe_sqlx_driver_with_timeout(
+    let noisy_probe = probe_sqlx_driver(
         &noisy,
         SqlxProbeStyle::CargoSubcommand,
         SqlxDriver::Sqlite,
-        Duration::from_secs(2),
+        &probe(Duration::from_secs(2)),
     );
     assert!(
         matches!(
             &noisy_probe,
-            SqlxDriverProbe::Indeterminate(reason) if reason.contains("capture limit")
+            SqlxDriverProbe::Indeterminate(reason) if reason == "the driver probe output exceeded the diagnostic capture limit"
         ),
         "unexpected noisy probe result: {noisy_probe:?}"
     );
@@ -200,16 +204,15 @@ fn sqlx_driver_probe_reaps_descendants_on_completion_and_timeout() {
         ),
     );
     let probe = |mode: &str, timeout| {
-        let result = probe_sqlx_driver_with_timeout_and_environment(
+        let environment = DoctorEnvironment {
+            probe_environment: vec![("JIG_TEST_SQLX_MODE".into(), mode.into())],
+            ..DoctorEnvironment::default()
+        };
+        let result = probe_sqlx_driver(
             &executable,
             SqlxProbeStyle::Direct,
             SqlxDriver::Sqlite,
-            timeout,
-            Path::new("/"),
-            &DoctorEnvironment {
-                probe_environment: vec![("JIG_TEST_SQLX_MODE".into(), mode.into())],
-                ..DoctorEnvironment::default()
-            },
+            &ProbeRunner::new(Path::new("/"), &environment, None).with_timeout(timeout),
         );
         let descendant = read_test_process_identity(&marker);
         assert_test_process_stopped(&descendant);
@@ -242,14 +245,16 @@ fn sqlx_driver_probe_sigint_helper() {
     };
     let signal_session = SignalSession::start().unwrap();
     let cancelled = || signal_session.cancelled();
-    let result = probe_sqlx_driver_with_timeout_and_environment_and_cancellation(
+    let result = probe_sqlx_driver(
         Path::new(&executable),
         SqlxProbeStyle::Direct,
         SqlxDriver::Sqlite,
-        Duration::from_secs(30),
-        Path::new("/"),
-        &DoctorEnvironment::default(),
-        Some(&cancelled),
+        &ProbeRunner::new(
+            Path::new("/"),
+            &DoctorEnvironment::default(),
+            Some(&cancelled),
+        )
+        .with_timeout(Duration::from_secs(30)),
     );
     let _ = finish_signal_session(signal_session);
     panic!("SIGINT was not re-delivered after probe cleanup: {result:?}");
