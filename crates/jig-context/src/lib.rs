@@ -2,7 +2,7 @@
 //! `.agent/jig-contract.json` manifest, their validation, and the repository
 //! root and runtime-cache locations derived from them.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -12,7 +12,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::backend::{BackendLanguage, GO_TOOLCHAIN_AUTHORITY_PATH, GoDatabase};
-use crate::frontend_metadata::{ResolvedFrontendMetadata, resolve_frontend_metadata};
+use crate::frontend_metadata::{
+    ResolvedFrontendMetadata, default_dev_app_kind, resolve_frontend_metadata,
+};
 use crate::repository_path::{
     normalize_portable_repo_path, normalize_portable_repository_directory,
     normalize_repo_relative_path, validate_repository_directory_path,
@@ -657,9 +659,10 @@ use execution_authority::contract_source_digest;
 mod feature_context;
 
 mod validation;
+pub use frontend_metadata::config_app_dirs_match;
 use validation::*;
 pub use validation::{
-    config_app_dirs_match, default_codex_marketplace_plugins, is_reserved_git_metadata_component,
+    default_codex_marketplace_plugins, is_reserved_git_metadata_component,
     validate_dev_proxy_settings, validate_schema_docs_dir, validate_web_package_manager,
 };
 

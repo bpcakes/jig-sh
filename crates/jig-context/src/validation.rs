@@ -1,4 +1,9 @@
+use std::collections::HashMap;
+
 use super::*;
+use crate::frontend_metadata::{
+    is_supported_frontend_app_kind, is_supported_frontend_app_role, validate_matching_dev_app_dir,
+};
 
 pub(super) fn validate_repository_source(
     config: &RepoConfig,
@@ -208,10 +213,6 @@ pub(super) fn default_dev_tld() -> String {
     "localhost".into()
 }
 
-pub(super) fn default_dev_app_kind() -> String {
-    "env-port".into()
-}
-
 pub(super) fn default_web_package_manager() -> String {
     "bun".into()
 }
@@ -362,7 +363,7 @@ pub(super) fn validate_frontend_app_roles(config: &RepoConfig) -> Result<()> {
         if app
             .kind
             .as_deref()
-            .is_some_and(|kind| !is_supported_frontend_kind(kind))
+            .is_some_and(|kind| !is_supported_frontend_app_kind(kind))
         {
             bail!(
                 "Invalid frontend app kind '{}' for '{}'. Expected 'vite' or 'env-port'.",
@@ -373,7 +374,7 @@ pub(super) fn validate_frontend_app_roles(config: &RepoConfig) -> Result<()> {
         if app
             .role
             .as_deref()
-            .is_some_and(|role| !matches!(role, "spa" | "admin" | "astro"))
+            .is_some_and(|role| !is_supported_frontend_app_role(role))
         {
             bail!(
                 "Invalid frontend app role '{}' for '{}'. Expected 'spa', 'admin', or 'astro'.",
@@ -446,7 +447,7 @@ pub(super) fn validate_vault_scope_id(scope_id: &str) -> Result<()> {
 }
 
 pub(super) fn validate_dev_config(config: &RepoConfig) -> Result<()> {
-    let mut app_names = HashSet::new();
+    let mut dev_apps = HashMap::new();
     for app in &config.dev.apps {
         if let Some(dir) = app.dir.as_deref() {
             normalize_portable_repo_path(
@@ -454,78 +455,43 @@ pub(super) fn validate_dev_config(config: &RepoConfig) -> Result<()> {
                 &format!("dir for dev app '{}' in [[dev.apps]]", app.name),
             )?;
         }
-        if !is_supported_frontend_kind(&app.kind) {
+        if !is_supported_frontend_app_kind(&app.kind) {
             bail!(
                 "Invalid dev app kind '{}' for '{}' in [[dev.apps]]. Expected 'vite' or 'env-port'.",
                 app.kind,
                 app.name
             );
         }
-        if !app_names.insert(app.name.as_str()) {
+        if dev_apps.insert(app.name.as_str(), app).is_some() {
             bail!("Duplicate dev app name '{}' in [[dev.apps]]", app.name);
         }
     }
-    if config.dev.apps.is_empty() {
-        jig_core::validate_dev_app_env_prefixes(
+    if dev_apps.is_empty() {
+        return jig_core::validate_dev_app_env_prefixes(
             config.frontend_apps.iter().map(|app| app.name.as_str()),
             "[[frontend_apps]] entries",
         )
-        .map_err(anyhow::Error::msg)?;
-    } else {
-        jig_core::validate_dev_app_env_prefixes(
-            config.dev.apps.iter().map(|app| app.name.as_str()),
-            "[[dev.apps]] entries",
-        )
-        .map_err(anyhow::Error::msg)?;
+        .map_err(anyhow::Error::msg);
     }
-    if !config.frontend_apps.is_empty() && !config.dev.apps.is_empty() {
-        for frontend_app in &config.frontend_apps {
-            let Some(dev_app) = config
-                .dev
-                .apps
-                .iter()
-                .find(|app| app.name == frontend_app.name)
-            else {
-                bail!(
-                    "[dev.apps] entries take precedence when [[frontend_apps]] are also configured. Add a matching [[dev.apps]] entry for frontend app '{}' or remove it from [[frontend_apps]].",
-                    frontend_app.name
-                );
-            };
-            match dev_app.dir.as_deref() {
-                Some(dev_dir) if config_app_dirs_match(dev_dir, &frontend_app.dir) => {}
-                Some(dev_dir) => {
-                    bail!(
-                        "[dev.apps] entry '{}' uses dir '{}' but matching [[frontend_apps]] uses '{}'. Keep them aligned because [dev.apps] takes precedence for scripts/jig dev.",
-                        frontend_app.name,
-                        dev_dir,
-                        frontend_app.dir
-                    );
-                }
-                None => {
-                    bail!(
-                        "[dev.apps] entry '{}' matches [[frontend_apps]] and must set dir = '{}' because [dev.apps] takes precedence for scripts/jig dev.",
-                        frontend_app.name,
-                        frontend_app.dir
-                    );
-                }
-            }
-        }
+    jig_core::validate_dev_app_env_prefixes(
+        config.dev.apps.iter().map(|app| app.name.as_str()),
+        "[[dev.apps]] entries",
+    )
+    .map_err(anyhow::Error::msg)?;
+    for frontend_app in &config.frontend_apps {
+        let Some(dev_app) = dev_apps.get(frontend_app.name.as_str()) else {
+            bail!(
+                "[dev.apps] entries take precedence when [[frontend_apps]] are also configured. Add a matching [[dev.apps]] entry for frontend app '{}' or remove it from [[frontend_apps]].",
+                frontend_app.name
+            );
+        };
+        validate_matching_dev_app_dir(
+            &frontend_app.name,
+            &frontend_app.dir,
+            dev_app.dir.as_deref(),
+        )?;
     }
     Ok(())
-}
-
-pub fn config_app_dirs_match(left: &str, right: &str) -> bool {
-    match (
-        normalize_portable_repo_path(left, "configured app dir"),
-        normalize_portable_repo_path(right, "configured app dir"),
-    ) {
-        (Ok(left), Ok(right)) => left == right,
-        _ => false,
-    }
-}
-
-pub(super) fn is_supported_frontend_kind(kind: &str) -> bool {
-    matches!(kind, "vite" | "env-port")
 }
 
 #[cfg(test)]
