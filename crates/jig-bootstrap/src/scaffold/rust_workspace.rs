@@ -360,7 +360,7 @@ impl InitScaffoldPlan {
             "fixture_project": fixture_project_name(&self.module_name),
             "package_name": self.package_name,
             "module_name": self.module_name,
-            "repo_name": self.repo_name,
+            "repo_name": self.package_name,
             "db_enabled": backend.database != ScaffoldDb::None,
             "sqlx_driver": match backend.database {
                 ScaffoldDb::None => "",

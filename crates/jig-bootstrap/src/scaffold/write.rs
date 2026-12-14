@@ -112,8 +112,8 @@ impl ScaffoldReport {
     pub(super) fn into_json(self, plan: &InitScaffoldPlan) -> Value {
         json!({
             "preset": plan.identity().as_str(),
-            "repo_name": &plan.repo_name,
-            "repo_name_sanitized_from": (plan.requested_repo_name != plan.repo_name).then_some(&plan.requested_repo_name),
+            "repo_name": &plan.package_name,
+            "repo_name_sanitized_from": (plan.requested_repo_name != plan.package_name).then_some(&plan.requested_repo_name),
             "db": match plan.database() {
                 ScaffoldDb::None => "none",
                 ScaffoldDb::Postgres => "postgres",

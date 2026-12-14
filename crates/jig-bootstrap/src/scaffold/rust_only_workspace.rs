@@ -91,7 +91,7 @@ impl InitScaffoldPlan {
         project: &RustOnlyScaffoldPlan,
     ) -> serde_json::Value {
         json!({
-            "repo_name": self.repo_name,
+            "repo_name": self.package_name,
             "package_name": self.package_name,
             "artifact_kind": project.artifact.as_str(),
             "rust_version": RUST_ONLY_RUST_VERSION,

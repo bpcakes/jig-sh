@@ -190,10 +190,12 @@ impl ScaffoldOpts {
         self.metrics.is_some() || self.jobs.is_some()
     }
 
+    pub(super) fn frontend_specs(&self) -> impl Iterator<Item = &ScaffoldFrontend> {
+        self.frontends.iter().chain(&self.frontend_list)
+    }
+
     pub fn custom_frontend_notices(&self) -> Vec<String> {
-        self.frontends
-            .iter()
-            .chain(self.frontend_list.iter())
+        self.frontend_specs()
             .filter_map(ScaffoldFrontend::custom_default_name_notice)
             .collect()
     }
@@ -292,9 +294,7 @@ impl ScaffoldOpts {
                 );
             }
             if self
-                .frontends
-                .iter()
-                .chain(self.frontend_list.iter())
+                .frontend_specs()
                 .any(|frontend| frontend.kind == ScaffoldFrontendKind::Admin)
                 || answers
                     .frontend_apps
@@ -308,9 +308,7 @@ impl ScaffoldOpts {
         }
         if let Some(preset) = self.preset {
             for frontend_name in self
-                .frontends
-                .iter()
-                .chain(self.frontend_list.iter())
+                .frontend_specs()
                 .map(|frontend| frontend.name.as_str())
                 .chain(
                     answers

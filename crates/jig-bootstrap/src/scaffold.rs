@@ -6,6 +6,9 @@ use serde_json::Value;
 
 use jig_context::backend::{GO_POSTGRES_MIGRATION_DIR, GoDatabase};
 use jig_context::validate_web_package_manager;
+use jig_repository::shell::optional_cargo_command;
+
+use super::answers::{ResolvedDevSettings, resolve_dev_settings};
 
 use super::{
     AnswerOpts, DevApp, FrontendApp, RUST_REACT_ADMIN_BACKEND_DEV_APP_NAME, ScaffoldDb,
@@ -24,9 +27,8 @@ use names::{
 };
 pub(super) use project::RustOnlyArtifact;
 use project::{
-    GoReactScaffoldPlan, GoScaffoldPlan, ReactBackendRenderContext, ReactScaffoldPlan,
-    RustOnlyScaffoldPlan, RustReactScaffoldPlan, RustScaffoldPlan, ScaffoldIdentity,
-    ScaffoldProjectPlan,
+    GoReactScaffoldPlan, GoScaffoldPlan, ReactScaffoldPlan, RustOnlyScaffoldPlan,
+    RustReactScaffoldPlan, RustScaffoldPlan, ScaffoldIdentity, ScaffoldProjectPlan,
 };
 pub(super) use write::ScaffoldFile;
 use write::ScaffoldReport;
@@ -47,9 +49,7 @@ pub(super) struct InitScaffoldPlan {
     project: ScaffoldProjectPlan,
     /// The repo name exactly as requested or inferred from the destination path.
     requested_repo_name: String,
-    /// The normalized repo name recorded in generated Jig answers.
-    repo_name: String,
-    /// The kebab-case package stem used for generated workspace members.
+    /// The normalized repo name used in answers and as the workspace package stem.
     package_name: String,
     /// The underscore code/module stem derived from `package_name`.
     module_name: String,
@@ -75,8 +75,7 @@ impl InitScaffoldPlan {
         opts.validate_init_invariants(answers)?;
         if opts.preset.is_none()
             && opts.db.is_none()
-            && opts.frontends.is_empty()
-            && opts.frontend_list.is_empty()
+            && !opts.has_frontends()
             && !opts.has_service_options()
         {
             return Ok(None);
@@ -100,8 +99,8 @@ impl InitScaffoldPlan {
     }
 
     pub(super) fn apply_answer_defaults(&self, answers: &mut AnswerOpts) {
-        if answers.repo_name.as_deref() != Some(self.repo_name.as_str()) {
-            answers.repo_name = Some(self.repo_name.clone());
+        if answers.repo_name.as_deref() != Some(self.package_name.as_str()) {
+            answers.repo_name = Some(self.package_name.clone());
         }
         answers.backend_language = Some(self.project.backend_language());
         match &self.project {
@@ -218,14 +217,14 @@ impl InitScaffoldPlan {
         let mut parts = vec![format!(
             "{} for {}",
             self.project.summary_label(),
-            self.repo_name
+            self.package_name
         )];
         match self.database() {
             ScaffoldDb::None => {}
             ScaffoldDb::Postgres => parts.push("postgres DB".to_string()),
         }
-        if self.requested_repo_name != self.repo_name {
-            parts.push(format!("repo name {}", self.repo_name));
+        if self.requested_repo_name != self.package_name {
+            parts.push(format!("repo name {}", self.package_name));
         }
         if !self.frontends().is_empty() {
             parts.push(format!("{} frontend app(s)", self.frontends().len()));
@@ -234,10 +233,10 @@ impl InitScaffoldPlan {
     }
 
     pub(super) fn sanitized_repo_name_note(&self) -> Option<String> {
-        (self.requested_repo_name != self.repo_name).then(|| {
+        (self.requested_repo_name != self.package_name).then(|| {
             format!(
                 "requested repo name '{}' was normalized to '{}' for generated package compatibility",
-                self.requested_repo_name, self.repo_name
+                self.requested_repo_name, self.package_name
             )
         })
     }
@@ -310,14 +309,16 @@ impl InitScaffoldPlan {
         match &self.project {
             ScaffoldProjectPlan::RustReact(project) => self.render_react_files(
                 self.render_rust_workspace_files(&project.backend)?,
-                ReactBackendRenderContext {
+                FrontendBackendContext {
                     preset: ScaffoldPreset::RustReact,
-                    database: project.backend.database,
                     metrics: project.backend.metrics,
                     jobs: project.backend.jobs,
                     root: ".",
-                    migration_dir: &project.backend.migration_dir,
-                    sqlx_metadata_dir: &project.backend.sqlx_metadata_dir,
+                    database: FrontendDatabaseContext {
+                        db: project.backend.database,
+                        migration_dir: &project.backend.migration_dir,
+                        sqlx_metadata_dir: &project.backend.sqlx_metadata_dir,
+                    },
                 },
                 &project.react,
             ),
@@ -326,14 +327,16 @@ impl InitScaffoldPlan {
                     go_component_path(&project.backend.component_root, "internal/database/sqlc");
                 self.render_react_files(
                     self.render_go_workspace_files(&project.backend)?,
-                    ReactBackendRenderContext {
+                    FrontendBackendContext {
                         preset: ScaffoldPreset::GoReact,
-                        database: self.database(),
                         metrics: ScaffoldMetrics::None,
                         jobs: ScaffoldJobs::None,
                         root: &project.backend.component_root,
-                        migration_dir: &project.backend.migration_dir,
-                        sqlx_metadata_dir: &sqlx_metadata_dir,
+                        database: FrontendDatabaseContext {
+                            db: self.database(),
+                            migration_dir: &project.backend.migration_dir,
+                            sqlx_metadata_dir: &sqlx_metadata_dir,
+                        },
                     },
                     &project.react,
                 )
@@ -347,28 +350,14 @@ impl InitScaffoldPlan {
     fn render_react_files(
         &self,
         mut files: Vec<ScaffoldFile>,
-        backend: ReactBackendRenderContext<'_>,
+        backend: FrontendBackendContext<'_>,
         react: &ReactScaffoldPlan,
     ) -> Result<Vec<ScaffoldFile>> {
-        let frontend_backend = FrontendBackendContext {
-            preset: backend.preset,
-            root: backend.root,
-            metrics: backend.metrics,
-            jobs: backend.jobs,
-            database: FrontendDatabaseContext {
-                db: backend.database,
-                migration_dir: backend.migration_dir,
-                sqlx_metadata_dir: backend.sqlx_metadata_dir,
-            },
-        };
-        if backend.database != ScaffoldDb::None {
-            files.push(database_setup::render(
-                frontend_backend,
-                &self.package_name,
-            )?);
+        if backend.database.db != ScaffoldDb::None {
+            files.push(database_setup::render(backend, &self.package_name)?);
         }
         files.extend(render_frontend_workspace_files_for_backend(
-            frontend_backend,
+            backend,
             &react.package_manager,
             &self.package_name,
             &self.default_branch,
@@ -379,24 +368,44 @@ impl InitScaffoldPlan {
         for frontend in &react.frontends {
             files.extend(frontend.render_files_for_backend(
                 &react.package_manager,
-                &self.repo_name,
+                &self.package_name,
                 FrontendDevProxyContext {
                     repo_dns_label: &react.repo_dns_label,
                     port: react.dev_proxy_port,
                     tld: &react.dev_tld,
                 },
                 &self.module_name,
-                frontend_backend,
+                backend,
             )?);
         }
         Ok(files)
     }
 
+    fn new(
+        answers: &AnswerOpts,
+        requested_repo_name: String,
+        package_name: String,
+        project: ScaffoldProjectPlan,
+    ) -> Self {
+        Self {
+            project,
+            requested_repo_name,
+            module_name: package_name.replace('-', "_"),
+            package_name,
+            default_branch: answers
+                .default_branch
+                .clone()
+                .unwrap_or_else(|| "main".into()),
+            ci_github_runner: answers
+                .ci_github_runner
+                .clone()
+                .unwrap_or_else(|| "ubuntu-latest".into()),
+            file_budget_policy_enabled: true,
+        }
+    }
+
     fn rust_react(opts: &ScaffoldOpts, answers: &AnswerOpts, destination: &Path) -> Result<Self> {
-        let requested_repo_name = answers
-            .repo_name
-            .clone()
-            .unwrap_or_else(|| default_repo_name(destination));
+        let requested_repo_name = requested_repo_name(answers, destination);
         let package_name = normalize_rust_react_package_name(&requested_repo_name)?;
         let db = opts.db.unwrap_or(ScaffoldDb::None);
         let metrics = opts.metrics.unwrap_or(ScaffoldMetrics::None);
@@ -407,24 +416,8 @@ impl InitScaffoldPlan {
             );
         }
         validate_rust_react_batter_packages(&package_name, db, metrics, jobs)?;
-        let repo_name = package_name.clone();
-        let repo_dns_label = rust_react_repo_dns_label(&repo_name);
-        let (dev_proxy_port, dev_tld) = scaffold_dev_proxy_answers(answers)?;
-        // Rust package normalization validates the underscore form before this replacement.
-        let module_name = package_name.replace('-', "_");
-        let package_manager = answers
-            .web_package_manager
-            .clone()
-            .unwrap_or_else(|| "bun".into());
-        validate_web_package_manager(&package_manager)?;
-        let default_branch = answers
-            .default_branch
-            .clone()
-            .unwrap_or_else(|| "main".into());
-        let ci_github_runner = answers
-            .ci_github_runner
-            .clone()
-            .unwrap_or_else(|| "ubuntu-latest".into());
+        let dev = resolve_dev_settings(answers.dev_settings.as_ref())?;
+        let package_manager = scaffold_package_manager(answers)?;
         if db != ScaffoldDb::None && answers.sqlx_enabled == Some(false) {
             bail!("Scaffold --db requires SQLx; remove --sqlx-enabled false or use --db none");
         }
@@ -447,203 +440,88 @@ impl InitScaffoldPlan {
                 );
             }
         }
-        let frontend_specs = collect_frontend_specs(opts);
-        let custom_frontend_notices = frontend_specs
-            .iter()
-            .filter_map(ScaffoldFrontend::custom_default_name_notice)
-            .collect();
-        if !frontend_specs.is_empty() && !answers.frontend_apps.is_empty() {
-            bail!(
-                "Scaffold frontends cannot be combined with --frontend-app answers; use --frontend/--frontends for scaffold output or --frontend-app for existing app configuration"
-            );
-        }
-        let frontends = if frontend_specs.is_empty() && answers.frontend_apps.is_empty() {
-            vec![FrontendScaffold::from_spec(ScaffoldFrontend {
-                name: "web".into(),
-                kind: ScaffoldFrontendKind::Spa,
-                custom_default_name: false,
-            })?]
-        } else if frontend_specs.is_empty() {
-            answers
-                .frontend_apps
-                .iter()
-                .map(FrontendScaffold::from_frontend_app)
-                .collect::<Result<Vec<_>>>()?
-        } else {
-            frontend_specs
-                .into_iter()
-                .map(FrontendScaffold::from_spec)
-                .collect::<Result<Vec<_>>>()?
-        };
-        let root_workspace_package_name = format!("{package_name}-workspace");
-        validate_unique_frontends(
-            &frontends,
-            &root_workspace_package_name,
-            ScaffoldPreset::RustReact,
-            &package_name,
-        )?;
-        Ok(Self {
-            project: ScaffoldProjectPlan::RustReact(RustReactScaffoldPlan {
-                backend: RustScaffoldPlan {
-                    database: db,
-                    metrics,
-                    jobs,
-                    migration_dir,
-                    sqlx_metadata_dir,
-                },
-                react: ReactScaffoldPlan {
-                    repo_dns_label,
-                    dev_proxy_port,
-                    dev_tld,
-                    package_manager,
-                    frontends,
-                    custom_frontend_notices,
-                },
-            }),
+        let project = ScaffoldProjectPlan::RustReact(RustReactScaffoldPlan {
+            backend: RustScaffoldPlan {
+                database: db,
+                metrics,
+                jobs,
+                migration_dir,
+                sqlx_metadata_dir,
+            },
+            react: ReactScaffoldPlan::from_opts(
+                opts,
+                answers,
+                ScaffoldPreset::RustReact,
+                &package_name,
+                dev,
+                package_manager,
+            )?,
+        });
+        Ok(Self::new(
+            answers,
             requested_repo_name,
-            repo_name,
             package_name,
-            module_name,
-            default_branch,
-            ci_github_runner,
-            file_budget_policy_enabled: true,
-        })
+            project,
+        ))
     }
 
     fn go_react(opts: &ScaffoldOpts, answers: &AnswerOpts, destination: &Path) -> Result<Self> {
-        let requested_repo_name = answers
-            .repo_name
-            .clone()
-            .unwrap_or_else(|| default_repo_name(destination));
+        let requested_repo_name = requested_repo_name(answers, destination);
         let package_name = normalize_package_name(&requested_repo_name)?;
-        let repo_name = package_name.clone();
-        let repo_dns_label = rust_react_repo_dns_label(&repo_name);
-        let (dev_proxy_port, dev_tld) = scaffold_dev_proxy_answers(answers)?;
-        let module_name = package_name.replace('-', "_");
+        let dev = resolve_dev_settings(answers.dev_settings.as_ref())?;
         let go_module = answers
             .go_module
             .clone()
             .ok_or_else(|| anyhow::anyhow!("--preset go-react requires --go-module <module>"))?;
-        validate_go_module(&go_module)?;
         let database = match opts.db.unwrap_or(ScaffoldDb::None) {
             ScaffoldDb::None => GoDatabase::None,
             ScaffoldDb::Postgres => GoDatabase::Postgres,
         };
-        let package_manager = answers
-            .web_package_manager
-            .clone()
-            .unwrap_or_else(|| "bun".into());
-        validate_web_package_manager(&package_manager)?;
-        let default_branch = answers
-            .default_branch
-            .clone()
-            .unwrap_or_else(|| "main".into());
-        let ci_github_runner = answers
-            .ci_github_runner
-            .clone()
-            .unwrap_or_else(|| "ubuntu-latest".into());
-        let frontend_specs = collect_frontend_specs(opts);
-        let custom_frontend_notices = frontend_specs
-            .iter()
-            .filter_map(ScaffoldFrontend::custom_default_name_notice)
-            .collect();
-        if !frontend_specs.is_empty() && !answers.frontend_apps.is_empty() {
-            bail!(
-                "Scaffold frontends cannot be combined with --frontend-app answers; use --frontend/--frontends for scaffold output or --frontend-app for existing app configuration"
-            );
-        }
-        let frontends = if frontend_specs.is_empty() && answers.frontend_apps.is_empty() {
-            vec![FrontendScaffold::from_spec(ScaffoldFrontend {
-                name: "web".into(),
-                kind: ScaffoldFrontendKind::Spa,
-                custom_default_name: false,
-            })?]
-        } else if frontend_specs.is_empty() {
-            answers
-                .frontend_apps
-                .iter()
-                .map(FrontendScaffold::from_frontend_app)
-                .collect::<Result<Vec<_>>>()?
-        } else {
-            frontend_specs
-                .into_iter()
-                .map(FrontendScaffold::from_spec)
-                .collect::<Result<Vec<_>>>()?
-        };
-        if frontends
-            .iter()
-            .any(|frontend| frontend.kind == ScaffoldFrontendKind::Admin)
-        {
-            bail!(
-                "--preset go-react does not yet support the admin frontend because it requires a separate privileged API and client boundary; use web and/or landing"
-            );
-        }
-        validate_unique_frontends(
-            &frontends,
-            &format!("{package_name}-workspace"),
+        let package_manager = scaffold_package_manager(answers)?;
+        let react = ReactScaffoldPlan::from_opts(
+            opts,
+            answers,
             ScaffoldPreset::GoReact,
             &package_name,
+            dev,
+            package_manager,
         )?;
         let component_root = go_component_root(answers)?.to_owned();
         let migration_dir = answers
             .migration_dir
             .clone()
             .unwrap_or_else(|| go_component_path(&component_root, GO_POSTGRES_MIGRATION_DIR));
-        Ok(Self {
-            project: ScaffoldProjectPlan::GoReact(GoReactScaffoldPlan {
-                backend: GoScaffoldPlan {
-                    database,
-                    module: go_module,
-                    component_root,
-                    migration_dir,
-                },
-                react: ReactScaffoldPlan {
-                    repo_dns_label,
-                    dev_proxy_port,
-                    dev_tld,
-                    package_manager,
-                    frontends,
-                    custom_frontend_notices,
-                },
-            }),
+        let project = ScaffoldProjectPlan::GoReact(GoReactScaffoldPlan {
+            backend: GoScaffoldPlan {
+                database,
+                module: go_module,
+                component_root,
+                migration_dir,
+            },
+            react,
+        });
+        Ok(Self::new(
+            answers,
             requested_repo_name,
-            repo_name,
             package_name,
-            module_name,
-            default_branch,
-            ci_github_runner,
-            file_budget_policy_enabled: true,
-        })
+            project,
+        ))
     }
 
-    pub(super) fn rust_only(
+    fn rust_only(
         artifact: RustOnlyArtifact,
         answers: &AnswerOpts,
         destination: &Path,
     ) -> Result<Self> {
-        let requested_repo_name = answers
-            .repo_name
-            .clone()
-            .unwrap_or_else(|| default_repo_name(destination));
+        let requested_repo_name = requested_repo_name(answers, destination);
         let package_name = normalize_rust_react_package_name(&requested_repo_name)?;
-        let repo_name = package_name.clone();
-        let module_name = package_name.replace('-', "_");
-        Ok(Self {
-            project: ScaffoldProjectPlan::RustOnly(RustOnlyScaffoldPlan { artifact }),
+        let project = ScaffoldProjectPlan::RustOnly(RustOnlyScaffoldPlan { artifact });
+        Ok(Self::new(
+            answers,
             requested_repo_name,
-            repo_name,
             package_name,
-            module_name,
-            default_branch: answers
-                .default_branch
-                .clone()
-                .unwrap_or_else(|| "main".into()),
-            ci_github_runner: answers
-                .ci_github_runner
-                .clone()
-                .unwrap_or_else(|| "ubuntu-latest".into()),
-            file_budget_policy_enabled: true,
-        })
+            project,
+        ))
     }
 
     pub(super) fn output_paths(&self) -> Vec<PathBuf> {
@@ -680,10 +558,20 @@ impl InitScaffoldPlan {
     }
 }
 
-fn optional_cargo_command(command: &str, action: &str) -> String {
-    format!(
-        "if [ -f Cargo.toml ]; then {command}; else printf '%s\\n' 'No Cargo.toml found; skipping cargo {action}.'; fi"
-    )
+fn requested_repo_name(answers: &AnswerOpts, destination: &Path) -> String {
+    answers
+        .repo_name
+        .clone()
+        .unwrap_or_else(|| default_repo_name(destination))
+}
+
+fn scaffold_package_manager(answers: &AnswerOpts) -> Result<String> {
+    let manager = answers
+        .web_package_manager
+        .clone()
+        .unwrap_or_else(|| "bun".into());
+    validate_web_package_manager(&manager)?;
+    Ok(manager)
 }
 
 pub(super) fn validate_go_component_root(component_root: &str) -> Result<()> {
@@ -723,25 +611,52 @@ impl ScaffoldFrontendKind {
     }
 }
 
-fn collect_frontend_specs(opts: &ScaffoldOpts) -> Vec<ScaffoldFrontend> {
-    opts.frontends
-        .iter()
-        .chain(opts.frontend_list.iter())
-        .cloned()
-        .collect()
-}
-
-fn scaffold_dev_proxy_answers(answers: &AnswerOpts) -> Result<(u16, String)> {
-    let settings = super::answers::resolve_dev_settings(answers.dev_settings.as_ref())?;
-    Ok((settings.proxy_port, settings.tld))
+impl ReactScaffoldPlan {
+    fn from_opts(
+        opts: &ScaffoldOpts,
+        answers: &AnswerOpts,
+        preset: ScaffoldPreset,
+        package_name: &str,
+        dev: ResolvedDevSettings,
+        package_manager: String,
+    ) -> Result<Self> {
+        let frontends = match (opts.has_frontends(), answers.frontend_apps.as_slice()) {
+            (true, [_, ..]) => bail!(
+                "Scaffold frontends cannot be combined with --frontend-app answers; use --frontend/--frontends for scaffold output or --frontend-app for existing app configuration"
+            ),
+            (true, []) => opts
+                .frontend_specs()
+                .cloned()
+                .map(FrontendScaffold::from_spec)
+                .collect::<Result<Vec<_>>>()?,
+            (false, apps @ [_, ..]) => apps
+                .iter()
+                .map(FrontendScaffold::from_frontend_app)
+                .collect::<Result<Vec<_>>>()?,
+            (false, []) => vec![FrontendScaffold::from_spec(ScaffoldFrontend {
+                name: "web".into(),
+                kind: ScaffoldFrontendKind::Spa,
+                custom_default_name: false,
+            })?],
+        };
+        validate_unique_frontends(&frontends, preset, package_name)?;
+        Ok(Self {
+            repo_dns_label: rust_react_repo_dns_label(package_name),
+            dev_proxy_port: dev.proxy_port,
+            dev_tld: dev.tld,
+            package_manager,
+            frontends,
+            custom_frontend_notices: opts.custom_frontend_notices(),
+        })
+    }
 }
 
 fn validate_unique_frontends(
     frontends: &[FrontendScaffold],
-    root_workspace_package_name: &str,
     preset: ScaffoldPreset,
     package_name: &str,
 ) -> Result<()> {
+    let root_workspace_package_name = format!("{package_name}-workspace");
     let mut names = HashSet::new();
     let mut dirs = HashSet::new();
     let mut package_names = HashMap::new();
