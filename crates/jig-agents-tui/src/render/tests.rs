@@ -261,7 +261,7 @@ fn render(app: &App, width: u16, height: u16, now: u64) -> Terminal<TestBackend>
 fn every_list_style_shows_whole_usage_and_names_the_projected_window() {
     const NOW: u64 = 1_800_000_000;
     let app = claude_app(NOW);
-    for width in [50, 80, 104, 130, 170] {
+    for width in [50, 60, 80, 104, 130, 170] {
         let screen = render(&app, width, 40, NOW).backend().to_string();
         // The fleet panel above the list closes with its own border.
         let list = screen
@@ -280,7 +280,7 @@ fn every_list_style_shows_whole_usage_and_names_the_projected_window() {
             assert!(list.contains(projection), "{width}: {screen}");
         }
         for account in ["person0@example.com", "person3@example.com"] {
-            assert!(screen.contains(account), "{width}: {screen}");
+            assert!(list.contains(account), "{width}: {screen}");
         }
     }
 }

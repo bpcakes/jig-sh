@@ -247,10 +247,10 @@ fn window_lines(
         line
     };
     let label = super::pad(&window_name(window), role_width + 2);
-    let used = window.gauge.used.map_or_else(
-        || "usage unavailable".to_owned(),
-        |used| format!("{} used", format_percent(used)),
-    );
+    let used = match (window.gauge.used, window.window.remaining_amount) {
+        (Some(used), None) => format!("{} used", format_percent(used)),
+        _ => window.window.usage_amounts(),
+    };
     let tail = format!(
         "  {}{used} · {reset}",
         if quota_stale { STALE_PREFIX } else { "" }

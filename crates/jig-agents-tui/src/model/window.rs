@@ -3,11 +3,12 @@ use jig_tui::{format_countdown, format_percent};
 use serde_json::Value;
 
 use super::{MIN_PROJECTION_ELAPSED_FRACTION, WindowProjection, WindowRole};
-use crate::usage::{self, WindowStatus, remaining_percent};
+use crate::usage::{self, Remaining, WindowStatus};
 
 #[derive(Clone, Debug)]
 pub(crate) struct RateLimitWindow {
     pub(crate) used_percent: Option<f64>,
+    pub(crate) remaining_amount: Option<i64>,
     pub(crate) duration_minutes: Option<u64>,
     pub(crate) resets_at: Option<i64>,
     pub(crate) status: WindowStatus,
@@ -18,24 +19,26 @@ impl RateLimitWindow {
         value.as_object()?;
         Some(Self {
             used_percent: value.get("used_percent").and_then(Value::as_f64),
+            remaining_amount: value.get("remaining_amount").and_then(Value::as_i64),
             duration_minutes: value.get("duration_minutes").and_then(Value::as_u64),
             resets_at: value.get("resets_at").and_then(Value::as_i64),
             status: WindowStatus::from_report(value),
         })
     }
 
+    pub(crate) fn remaining(&self) -> Option<Remaining> {
+        Remaining::from_usage(self.used_percent, self.remaining_amount)
+    }
+
     /// Used and remaining quota, for a line whose label already names the window.
     pub(crate) fn usage_amounts(&self) -> String {
-        self.valid_used_percent().map_or_else(
-            || "usage unavailable".into(),
-            |used| {
-                format!(
-                    "{} used · {} left",
-                    format_percent(used),
-                    format_percent(remaining_percent(used))
-                )
-            },
-        )
+        let Some(balance) = self.remaining() else {
+            return "usage unavailable".into();
+        };
+        match self.valid_used_percent() {
+            Some(used) => format!("{} used · {}", format_percent(used), balance.compact()),
+            None => balance.compact(),
+        }
     }
 
     pub(crate) fn usage_detail(&self) -> String {
@@ -129,7 +132,7 @@ impl RateLimitWindow {
     }
 
     pub(super) fn has_usage_sample(&self) -> bool {
-        self.valid_used_percent().is_some()
+        self.remaining().is_some()
     }
 }
 

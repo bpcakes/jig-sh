@@ -8,12 +8,13 @@ use ratatui::{
 use unicode_width::UnicodeWidthStr;
 
 use super::{
-    View,
-    layout::ListStyle,
-    meter::{Bar, Look, meter, used_label},
-    pad, panel, stale_projection_style, stale_snapshot_label, truncate,
+    View, layout::ListStyle, pad, panel, stale_projection_style, stale_snapshot_label, truncate,
 };
 use crate::model::{Focus, Inspection, ListRows, WindowRole};
+use crate::usage::Remaining;
+
+mod columns;
+use columns::{Columns, MIN_OUTCOME, column, label_width, window_spans};
 
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 /// Selection mark, best badge, current badge, and a space.
@@ -21,6 +22,8 @@ const PREFIX_WIDTH: usize = 4;
 const GAP: usize = 2;
 const MIN_METER: usize = 8;
 const MAX_METER: usize = 24;
+const USED_LABEL_WIDTH: usize = 4;
+const METER_SUFFIX: usize = 1 + USED_LABEL_WIDTH;
 
 /// One home's list content, shared by every list style.
 struct HomeLine {
@@ -37,8 +40,10 @@ struct HomeLine {
 struct WindowLine {
     label: String,
     gauge: crate::model::Gauge,
+    count_label: Option<String>,
     stale: bool,
     outcome: (String, Style),
+    short_outcome: String,
 }
 
 impl HomeLine {
@@ -60,13 +65,24 @@ impl HomeLine {
                         // Say "stale" in text, not only in muted color.
                         let stale = window.assessment.projection_is_stale()
                             || window.assessment.quota_is_stale();
+                        let count_label = match window.window.remaining() {
+                            Some(balance @ (Remaining::Count(_) | Remaining::Both { .. })) => {
+                                Some(balance.compact())
+                            }
+                            _ => None,
+                        };
                         WindowLine {
                             label: short_role(window.role),
                             gauge: window.gauge,
+                            count_label,
                             stale: window.assessment.quota_is_stale(),
                             outcome: (
                                 stale_snapshot_label(projection.outcome_label(), stale),
                                 stale_projection_style(view.theme, projection, stale),
+                            ),
+                            short_outcome: stale_snapshot_label(
+                                projection.short_label(None),
+                                stale,
                             ),
                         }
                     })
@@ -81,7 +97,7 @@ impl HomeLine {
             ),
             _ => {
                 let stale = assessment.projection_is_stale() || assessment.quota_is_stale();
-                let label = stale_snapshot_label(projection.short_label(short_role), stale);
+                let label = stale_snapshot_label(projection.short_label(Some(short_role)), stale);
                 (
                     // The previous sample stays until the refreshed one arrives.
                     if row.refreshing {
@@ -225,16 +241,15 @@ fn full_rows(
     homes: &[HomeLine],
     width: usize,
 ) -> (Line<'static>, Vec<ListItem<'static>>) {
-    let name_width = column(homes, "home", |home| &home.name).min(24);
-    let account_width = column(homes, "account", |home| &home.account).min(26);
-    let label_width = label_width(homes);
-    let outcome_width = column(homes, "at current pace", |home| &home.outcome.0).min(28);
-    let fixed = PREFIX_WIDTH + name_width + GAP + account_width + GAP + outcome_width;
-    // Each window: label, space, meter, space, percentage, gap.
-    let meter_width = (width.saturating_sub(fixed) / 2)
-        .saturating_sub(label_width + 1 + 1 + 4 + GAP)
-        .clamp(MIN_METER, MAX_METER);
-    let window_width = label_width + 1 + meter_width + 1 + 4;
+    let name = column(homes, "home", |home| &home.name).min(24);
+    let account = column(homes, "account", |home| &home.account).min(26);
+    let outcome = column(homes, "at current pace", |home| &home.outcome.0).min(28);
+    let columns = Columns::fit(homes, width, 2, name + account, outcome);
+    let account_width = account.min(columns.identity - name.min(columns.identity / 2));
+    let name_width = columns.identity - account_width;
+    let label_width = columns.label;
+    let quota_width = columns.quota;
+    let window_width = label_width + 1 + quota_width;
     let header = Line::from(vec![
         Span::raw(" ".repeat(PREFIX_WIDTH)),
         Span::raw(pad("home", name_width + GAP)),
@@ -265,14 +280,17 @@ fn full_rows(
                                 home,
                                 window,
                                 label_width,
-                                meter_width,
+                                quota_width,
                             ));
                             spans.push(Span::raw(" ".repeat(GAP)));
                         }
                         None => spans.push(Span::raw(" ".repeat(window_width + GAP))),
                     }
                 }
-                spans.push(Span::styled(home.outcome.0.clone(), home.outcome.1));
+                spans.push(Span::styled(
+                    truncate(&home.outcome.0, columns.outcome),
+                    home.outcome.1,
+                ));
             }
             ListItem::new(Line::from(spans))
         })
@@ -294,18 +312,14 @@ fn two_line_rows(
         .max()
         .unwrap_or(0)
         .min(30);
-    let label_width = label_width(homes);
     let outcome_width = homes
         .iter()
         .flat_map(|home| home.windows.iter().map(|window| window.outcome.0.width()))
         .max()
         .unwrap_or(0)
         .min(26);
-    let meter_width = width
-        .saturating_sub(
-            PREFIX_WIDTH + identity_width + GAP + label_width + 1 + 1 + 4 + GAP + outcome_width,
-        )
-        .clamp(MIN_METER, MAX_METER);
+    let columns = Columns::fit(homes, width, 1, identity_width, outcome_width);
+    let identity_width = columns.identity;
     let header = Line::from(vec![
         Span::raw(" ".repeat(PREFIX_WIDTH)),
         Span::raw(pad("home / account", identity_width + GAP)),
@@ -331,9 +345,20 @@ fn two_line_rows(
                 first.push(Span::styled(home.outcome.0.clone(), home.outcome.1));
             }
             for (line, window) in [&mut first, &mut second].into_iter().zip(&home.windows) {
-                line.extend(window_spans(view, home, window, label_width, meter_width));
+                line.extend(window_spans(
+                    view,
+                    home,
+                    window,
+                    columns.label,
+                    columns.quota,
+                ));
                 line.push(Span::raw(" ".repeat(GAP)));
-                line.push(Span::styled(window.outcome.0.clone(), window.outcome.1));
+                let outcome = if window.outcome.0.width() <= columns.outcome {
+                    window.outcome.0.clone()
+                } else {
+                    truncate(&window.short_outcome, columns.outcome)
+                };
+                line.push(Span::styled(outcome, window.outcome.1));
             }
             ListItem::new(Text::from(vec![Line::from(first), Line::from(second)]))
         })
@@ -352,6 +377,7 @@ fn compact_rows(
         Span::raw("home · account / projection"),
     ]);
     let text_width = width.saturating_sub(PREFIX_WIDTH);
+    let label_width = label_width(homes);
     let items = homes
         .iter()
         .map(|home| {
@@ -365,17 +391,28 @@ fn compact_rows(
             let busiest = home.windows.iter().max_by(|a, b| {
                 a.gauge
                     .used
-                    .unwrap_or(0.0)
-                    .total_cmp(&b.gauge.used.unwrap_or(0.0))
+                    .unwrap_or(-1.0)
+                    .total_cmp(&b.gauge.used.unwrap_or(-1.0))
+                    .then_with(|| a.count_label.is_some().cmp(&b.count_label.is_some()))
             });
-            let label_width = label_width(homes);
             let outcome_width = home.outcome.0.width();
-            let meter_width = text_width
-                .saturating_sub(label_width + 1 + 1 + 4 + GAP + outcome_width)
-                .min(12);
+            let quota_width = text_width
+                .saturating_sub(label_width + 1 + GAP + outcome_width)
+                .min(12 + METER_SUFFIX);
             match busiest {
-                Some(window) if meter_width >= MIN_METER => {
-                    second.extend(window_spans(view, home, window, label_width, meter_width));
+                Some(window) if let Some(count) = &window.count_label => {
+                    let width = text_width.saturating_sub(GAP + outcome_width.min(MIN_OUTCOME));
+                    let balance = truncate(&format!("{} {count}", window.label), width);
+                    let pace = text_width.saturating_sub(balance.width() + GAP);
+                    second.push(Span::styled(balance, home.text_style(view)));
+                    second.push(Span::raw(" ".repeat(GAP)));
+                    second.push(Span::styled(
+                        truncate(&home.outcome.0, pace),
+                        home.outcome.1,
+                    ));
+                }
+                Some(window) if quota_width >= MIN_METER + METER_SUFFIX => {
+                    second.extend(window_spans(view, home, window, label_width, quota_width));
                     second.push(Span::raw(" ".repeat(GAP)));
                     second.push(Span::styled(home.outcome.0.clone(), home.outcome.1));
                 }
@@ -432,55 +469,9 @@ fn configuration_rows(
     (header, items)
 }
 
-/// `5h ▕███▌──│───▏ 42%`: the window label, its meter, and used quota.
-fn window_spans(
-    view: &View<'_>,
-    home: &HomeLine,
-    window: &WindowLine,
-    label_width: usize,
-    meter_width: usize,
-) -> Vec<Span<'static>> {
-    let mut spans = vec![Span::styled(
-        pad(&window.label, label_width + 1),
-        home.secondary_style(view),
-    )];
-    spans.extend(meter(
-        view.theme,
-        window.gauge,
-        meter_width,
-        Look {
-            bar: Bar::Line,
-            stale: window.stale,
-            selected: home.selected,
-        },
-    ));
-    spans.push(Span::styled(
-        format!(" {}", used_label(window.gauge)),
-        home.text_style(view),
-    ));
-    spans
-}
-
 fn short_role(role: WindowRole) -> String {
     match role {
         WindowRole::Weekly => "wk".to_owned(),
         role => role.to_string(),
     }
-}
-
-fn label_width(homes: &[HomeLine]) -> usize {
-    homes
-        .iter()
-        .flat_map(|home| home.windows.iter().map(|window| window.label.width()))
-        .max()
-        .unwrap_or(2)
-}
-
-fn column(homes: &[HomeLine], header: &str, text: impl Fn(&HomeLine) -> &String) -> usize {
-    homes
-        .iter()
-        .map(|home| text(home).width())
-        .chain([header.width()])
-        .max()
-        .unwrap_or(0)
 }

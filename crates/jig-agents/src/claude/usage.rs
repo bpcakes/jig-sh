@@ -2,7 +2,7 @@ use anyhow::Result;
 use serde_json::{Value, json};
 
 use super::{Home, Homes};
-use crate::agent_provider::InspectionMode;
+use crate::agent_provider::{InspectionMode, inspection_is_partial};
 
 mod account;
 mod credentials;
@@ -170,10 +170,7 @@ pub fn report(homes: Homes, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Val
     inspection
         .inspect(
             &mut |index, details| {
-                if !details["inspection_error"].is_null()
-                    || !details["usage_error"].is_null()
-                    || normalize::is_partial(&details["rate_limits"])
-                {
+                if inspection_is_partial(&details) {
                     report["outcome"] = json!("partial");
                 }
                 if let (Some(home), Some(details)) =

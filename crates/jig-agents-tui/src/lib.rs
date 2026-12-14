@@ -47,6 +47,12 @@ pub struct ConfigurationHome {
 
 /// Supplies account and usage updates without coupling this crate to Jig runtime code.
 pub trait InspectionSource: Send + Sync {
+    /// Whether a worker error prevents handing the terminal to the agent.
+    /// Unavailable readings emitted for individual homes remain selectable.
+    fn error_blocks_handoff(&self) -> bool {
+        false
+    }
+
     /// Nonfatal discovery warnings known before background inspection starts.
     fn discovery_warnings(&self) -> Vec<String> {
         Vec::new()

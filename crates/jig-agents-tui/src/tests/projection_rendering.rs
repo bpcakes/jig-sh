@@ -1,5 +1,7 @@
 use super::*;
 
+mod balances;
+
 #[test]
 fn rendering_shows_loading_then_selected_account_and_usage() {
     let backend = TestBackend::new(120, 30);

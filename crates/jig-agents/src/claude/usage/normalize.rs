@@ -93,13 +93,3 @@ fn window(value: &Value, duration: u64) -> Value {
     }
     normalized
 }
-
-pub(super) fn is_partial(limits: &Value) -> bool {
-    limits.as_array().is_some_and(|buckets| {
-        buckets.iter().any(|bucket| {
-            ["primary", "secondary"]
-                .iter()
-                .any(|key| bucket[key]["invalid"] == true)
-        })
-    })
-}

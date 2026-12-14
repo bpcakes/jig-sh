@@ -4,6 +4,7 @@
 
 ### Added
 
+- Added `jig agy homes`, `launch`, and `resume` for Antigravity, including quota inspection, a profile picker, and automatic selection.
 - Claude homes can now be excluded from `jig claude launch --auto` by creating
   an empty `.jig-no-auto` marker file inside the home directory. Excluded homes
   are skipped during headless `--auto` inspection, reported with

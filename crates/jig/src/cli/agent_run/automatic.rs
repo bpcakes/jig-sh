@@ -19,6 +19,18 @@ pub(super) fn launch<P: AgentProvider>(
         |cancelled| jig_agents::selection::select(provider, &cancelled),
     )?;
     let Some(home) = selection.home else {
+        if !json_output
+            && selection.report["candidates"]
+                .as_array()
+                .is_some_and(Vec::is_empty)
+        {
+            let warnings = selection.report["warnings"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str);
+            return Err(super::no_homes_error::<P>(warnings));
+        }
         let message = no_eligible_home_message::<P>(&selection.report);
         if json_output {
             emit(

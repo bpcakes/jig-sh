@@ -1,6 +1,6 @@
 # Agent providers
 
-Claude and Codex implement the internal `AgentProvider` interface in
+Antigravity, Claude, and Codex implement the internal `AgentProvider` interface in
 `crates/jig-agents/src/agent_provider.rs`. Their CLI parsers dispatch homes and
 launch requests to `crates/jig/src/cli/agent_run.rs`. The common workflow checks usage
 support and JSON/launch combinations, supervises inspection, builds the picker,
@@ -25,17 +25,19 @@ bucket), a provider-owned `Home` type, and implementations of these operations:
 Providers own report schemas and inspection scheduling because existing contracts
 differ. Codex plain listing inspects accounts through its app-server; Claude plain
 listing only discovers directories, and `--usage` opts into credential/network
-access. Claude's picker waits up to 30 seconds for a Keychain permission dialog;
+access. Antigravity lists directories and uses its native `agy usage --json` command for inspection. For an alternate home, the prepared command retains a directory handle through its `launch_check`, which verifies file-login support and rechecks the directory identity before handoff. Both checks run with cooperative cancellation.
+
+Claude's picker waits up to 30 seconds for a Keychain permission dialog;
 headless inspection reads through the same tool, which may briefly show that
 dialog, but stops waiting after two seconds. These policies remain in provider
 adapters rather than the common CLI.
 
-`SessionProvider` is an optional extension implemented by Codex and Claude for
+`SessionProvider` is an optional extension implemented by Antigravity, Codex, and Claude for
 session-home lookup; like `homes_report`, it takes a cancellation callback, and
 the CLI owns the process-wide signal supervision around it. Other providers do
 not need a dummy implementation. Codex asks each home's app-server for the
 thread; Claude looks for the transcript file in each home's `projects`
-directory. Both resume automatically only when exactly one home matches and
+directory. Antigravity checks both current and legacy conversation filenames under its CLI state directory. All three resume automatically only when exactly one home matches and
 lookup coverage was complete. Each provider's CLI keeps its resume argument
 construction and calls its provider's session-ID validation.
 
@@ -43,9 +45,23 @@ construction and calls its provider's session-ID validation.
 
 A discovery choice stores both a display path and the actual provider-owned
 selection. The picker returns the original index, so two modes sharing one path
-remain distinct. Never reconstruct a launch identity from JSON, sanitized text,
+remain distinct. When discovery has no choices, the CLI reports the provider's
+warnings before starting a picker or inspection worker. Never reconstruct a launch identity from JSON, sanitized text,
 or a display path. Claude uses this to distinguish native default (unset
 CLAUDE_CONFIG_DIR, available before directory creation) from an explicit override.
+
+For Antigravity, the requested path determines whether to use the native login
+or a file login. Keep that choice when following symlinks. On Linux, compare
+the mount as well as the directory before substituting the native path. Bind
+mounts can expose different children under the same directory.
+
+Listing and quota inspection count each file-login directory once by device
+and inode. Conversation lookup searches every route. It groups matches by
+login and the identities of the current and legacy files for the requested
+UUID. Revalidation covers aliases, missing conversation files and every
+candidate that failed to resolve to a directory, including links to regular
+files. A known absence must still hold when lookup returns and again before
+handoff.
 
 Inspection sources emit secret-free normalized account/usage updates indexed by
 original discovery order. They must poll cancellation and retire all owned child
@@ -61,6 +77,19 @@ can receive the same quota labels and recommendations without changing a list of
 known names. Other buckets retain generic duration labels. With no primary bucket,
 usage may still be displayed but the picker does not recommend a configuration
 based on subscription headroom. Missing/invalid usage remains unknown.
+
+The CLI and picker share the interpretation of a remaining balance in
+`jig_agents_tui::usage`. A count and a percentage can coexist. Only percentages
+support headroom comparisons. Providers interpret native reset sentinels before
+converting timestamps to whole seconds. A full window with `started: false`
+and no reset is displayed as `not started`. A missing reset alone leaves timing
+unknown.
+
+Validate the pool and window identities before interpreting individual readings.
+Keep independent balances visible when one reading fails. An invalid window
+carries `invalid: true`, makes the report partial and disqualifies the home
+from automatic selection. The picker skips estimates for that window. A
+measured usage of 100% or more still establishes exhaustion.
 
 The picker lives in `jig-agents-tui`, which was published as `jig-codex-tui`
 through v0.7.2. Integrations use `select_provider_with_cancellation`, which
@@ -83,8 +112,8 @@ and a nonexistent executable, proving that dry runs do not spawn. Picker tests
 also cover a primary subscription bucket unknown to Claude/Codex and providers
 without inspection or recommendation support.
 
-Validate changes with the affected provider/picker tests, the Claude and Codex
-launcher integration tests, and the repository test check using a newly built
+Validate changes with the affected provider/picker tests, the Antigravity, Claude, and
+Codex launcher integration tests, and the repository test check using a newly built
 `JIG_DEV_BIN=target/debug/jig`. Preserve the existing JSON schemas, forwarded native
 arguments, invocation directory, child exit status, and signal cleanup behavior.
 

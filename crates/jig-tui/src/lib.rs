@@ -483,22 +483,26 @@ impl<T: Send + 'static> CooperativeWorker<T> {
     pub fn try_finish(&mut self) -> Option<std::result::Result<T, String>> {
         self.handle.as_ref()?;
         let result = match self.receiver.try_recv() {
-            Ok(result) => result,
+            Ok(result) => Some(result),
             Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => {
-                return Some(Err(if self.join() {
-                    format!("{} worker ended without returning a result", self.label)
-                } else {
-                    format!("{} worker panicked", self.label)
-                }));
-            }
+            Err(TryRecvError::Disconnected) => None,
         };
-        let joined = self.join();
-        if joined {
-            Some(Ok(result))
-        } else {
-            Some(Err(format!("{} worker panicked", self.label)))
+        Some(self.join_result(result))
+    }
+
+    /// Requests cancellation, joins, and returns the outstanding result.
+    pub fn cancel_and_finish(&mut self) -> Option<std::result::Result<T, String>> {
+        self.handle.as_ref()?;
+        self.cancellation.cancelled.store(true, Ordering::SeqCst);
+        let result = self.receiver.recv().ok();
+        Some(self.join_result(result))
+    }
+
+    fn join_result(&mut self, result: Option<T>) -> std::result::Result<T, String> {
+        if !self.join() {
+            return Err(format!("{} worker panicked", self.label));
         }
+        result.ok_or_else(|| format!("{} worker ended without returning a result", self.label))
     }
 
     /// Requests cancellation and joins the worker.
