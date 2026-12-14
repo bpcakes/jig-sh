@@ -2,26 +2,19 @@ use std::error::Error;
 use std::fmt;
 #[cfg(unix)]
 use std::fs;
-#[cfg(unix)]
-use std::io::BufReader;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use crate::test_tempdir as tempdir;
-#[cfg(unix)]
-use http_body_util::Empty;
 use hyper::header::HeaderValue;
-#[cfg(unix)]
-use rustls::pki_types::ServerName;
 use tokio::time::{sleep, timeout};
-#[cfg(unix)]
-use tokio_rustls::TlsConnector;
 
 use super::*;
 use crate::state::now_ms;
 use crate::types::RouteMode;
 
 mod capability_tests;
+mod listeners;
 
 fn test_capabilities(https: bool, http2: bool) -> ProxyCapabilities {
     ProxyCapabilities {
@@ -777,30 +770,6 @@ fn non_loopback_clients_cannot_use_remote_target_process_routes() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
-async fn tls_cache_reloads_after_freshness_ttl() {
-    let temp = tempdir().unwrap();
-    let settings = ProxySettings {
-        state_dir: Some(temp.path().to_path_buf()),
-        https: true,
-        ..ProxySettings::default()
-    };
-    crate::certs::ensure_for_hosts(&settings, &["web.demo.localhost".into()]).unwrap();
-    let store = StateStore::resolve(settings.state_dir.clone()).unwrap();
-    let cache = TlsCache::new(store, true);
-    cache.acceptor().await.unwrap();
-
-    let stale_loaded_at = Instant::now() - ROUTE_CACHE_MAX_AGE - Duration::from_millis(1);
-    {
-        let mut inner = cache.inner.write().unwrap();
-        inner.loaded_at = Some(stale_loaded_at);
-    }
-
-    cache.acceptor().await.unwrap();
-    assert!(cache.inner.read().unwrap().loaded_at.unwrap() > stale_loaded_at);
-}
-
-#[cfg(unix)]
 #[test]
 fn tls_acceptor_rejects_symlinked_key_file() {
     use std::os::unix::fs::symlink;
@@ -818,7 +787,7 @@ fn tls_acceptor_rejects_symlinked_key_file() {
     fs::rename(&key_path, &outside_key).unwrap();
     symlink(&outside_key, &key_path).unwrap();
 
-    let result = tls_acceptor(&store, false);
+    let result = tls::tls_acceptor(&store, false);
 
     assert!(
         result
@@ -897,103 +866,6 @@ async fn backend_headers_reject_malformed_status_line() {
     assert!(error.contains("HTTP/"));
 }
 
-#[cfg(unix)]
-#[tokio::test]
-async fn https_proxy_serves_h2_requests() {
-    let temp = tempdir().unwrap();
-    let settings = ProxySettings {
-        state_dir: Some(temp.path().to_path_buf()),
-        https: true,
-        http2: true,
-        ..ProxySettings::default()
-    };
-    let hostname = "web.demo.localhost";
-    crate::certs::ensure_for_hosts(&settings, &[hostname.to_string()]).unwrap();
-    let store = StateStore::resolve(settings.state_dir.clone()).unwrap();
-    let backend = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let backend_port = backend.local_addr().unwrap().port();
-    let backend_task = tokio::spawn(async move {
-        let (mut stream, _) = backend.accept().await.unwrap();
-        let mut request = [0u8; 1024];
-        let _ = stream.read(&mut request).await.unwrap();
-        stream
-            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 6\r\n\r\nh2-ok\n")
-            .await
-            .unwrap();
-    });
-    store
-        .add_route(Route {
-            hostname: hostname.into(),
-            target_host: "127.0.0.1".into(),
-            target_port: backend_port,
-            owner_pid: None,
-            owner_start_token: None,
-            mode: RouteMode::Alias,
-            created_at_ms: now_ms(),
-        })
-        .unwrap();
-
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let route_cache = RouteCache::new(store.clone());
-    let tls_cache = TlsCache::new(store.clone(), true);
-    let server = tokio::spawn(async move {
-        serve_https(
-            listener,
-            route_cache,
-            tls_cache,
-            ProxyLimits::new(),
-            true,
-            ListenerContext {
-                proxy_port: addr.port(),
-                lan_ip: None,
-                health_token: Arc::from("test-health-token"),
-                capabilities: test_capabilities(true, true),
-            },
-        )
-        .await
-        .unwrap();
-    });
-
-    let mut roots = rustls::RootCertStore::empty();
-    let cert_file = std::fs::File::open(store.ca_path()).unwrap();
-    for cert in rustls_pemfile::certs(&mut BufReader::new(cert_file)) {
-        roots.add(cert.unwrap()).unwrap();
-    }
-    let mut client_config = rustls::ClientConfig::builder_with_provider(
-        rustls::crypto::aws_lc_rs::default_provider().into(),
-    )
-    .with_safe_default_protocol_versions()
-    .unwrap()
-    .with_root_certificates(roots)
-    .with_no_client_auth();
-    client_config.alpn_protocols = vec![b"h2".to_vec()];
-
-    let connector = TlsConnector::from(Arc::new(client_config));
-    let server_name = ServerName::try_from(hostname).unwrap().to_owned();
-    let stream = TcpStream::connect(addr).await.unwrap();
-    let tls = connector.connect(server_name, stream).await.unwrap();
-    assert_eq!(tls.get_ref().1.alpn_protocol(), Some(b"h2".as_slice()));
-    let (mut sender, connection) =
-        hyper::client::conn::http2::handshake(TokioExecutor::new(), TokioIo::new(tls))
-            .await
-            .unwrap();
-    tokio::spawn(async move {
-        let _ = connection.await;
-    });
-    let request = Request::builder()
-        .uri(format!("https://{hostname}/"))
-        .header(HOST, hostname)
-        .body(Empty::<Bytes>::new())
-        .unwrap();
-    let response = sender.send_request(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let body = response.into_body().collect().await.unwrap().to_bytes();
-    assert_eq!(body, Bytes::from_static(b"h2-ok\n"));
-    backend_task.await.unwrap();
-    server.abort();
-}
-
 #[tokio::test]
 async fn https_not_found_uses_bound_proxy_port() {
     let routes = vec![Route {
@@ -1062,45 +934,6 @@ async fn not_found_hides_routes_for_non_loopback_clients() {
     let text = String::from_utf8(collected.to_bytes().to_vec()).unwrap();
     assert!(text.contains("hidden"));
     assert!(!text.contains("web.demo.localhost"));
-}
-
-#[tokio::test]
-async fn request_limit_exhaustion_returns_service_unavailable() {
-    let temp = tempdir().unwrap();
-    let store = StateStore::resolve(Some(temp.path().to_path_buf())).unwrap();
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let server = tokio::spawn(serve_http(
-        listener,
-        RouteCache::new(store),
-        ProxyLimits {
-            connections: Arc::new(Semaphore::new(8)),
-            requests: Arc::new(Semaphore::new(0)),
-            websockets: Arc::new(Semaphore::new(8)),
-        },
-        ListenerContext {
-            proxy_port: addr.port(),
-            lan_ip: None,
-            health_token: Arc::from("test-health-token"),
-            capabilities: test_capabilities(false, false),
-        },
-    ));
-
-    let mut client = TcpStream::connect(addr).await.unwrap();
-    client
-        .write_all(b"GET / HTTP/1.1\r\nHost: web.demo.localhost\r\nConnection: close\r\n\r\n")
-        .await
-        .unwrap();
-    let mut received = Vec::new();
-    timeout(Duration::from_secs(2), client.read_to_end(&mut received))
-        .await
-        .unwrap()
-        .unwrap();
-    let response = String::from_utf8_lossy(&received);
-
-    assert!(response.contains("503 Service Unavailable"));
-    assert!(response.contains("Too many proxy requests are active."));
-    server.abort();
 }
 
 #[tokio::test]
@@ -1334,31 +1167,6 @@ async fn bind_failure_preserves_existing_runtime_files() {
     assert!(error.contains("Failed to bind") || error.contains("Address already in use"));
     assert_eq!(store.read_pid().unwrap(), Some(4242));
     assert_eq!(store.read_http_port().unwrap(), Some(31337));
-}
-
-#[tokio::test]
-async fn route_cache_invalidates_after_route_file_changes() {
-    let temp = tempdir().unwrap();
-    let store = StateStore::resolve(Some(temp.path().to_path_buf())).unwrap();
-    let cache = RouteCache::new(store.clone());
-
-    assert!(cache.routes().await.unwrap().is_empty());
-
-    store
-        .add_route(Route {
-            hostname: "cache.demo.localhost".into(),
-            target_host: "127.0.0.1".into(),
-            target_port: 4000,
-            owner_pid: None,
-            owner_start_token: None,
-            mode: RouteMode::Alias,
-            created_at_ms: now_ms(),
-        })
-        .unwrap();
-
-    let routes = cache.routes().await.unwrap();
-    assert_eq!(routes.len(), 1);
-    assert_eq!(routes[0].hostname, "cache.demo.localhost");
 }
 
 #[tokio::test]
