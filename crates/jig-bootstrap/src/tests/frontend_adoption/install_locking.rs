@@ -6,7 +6,7 @@ mod worker;
 #[test]
 fn generated_web_checks_use_ignore_workspace_and_track_parent_config_for_standalone_pnpm() {
     use std::ffi::OsString;
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::symlink;
 
     let _guard = lock_env();
     let temp = tempdir().unwrap();
@@ -56,7 +56,7 @@ fn generated_web_checks_use_ignore_workspace_and_track_parent_config_for_standal
     );
 
     let fake_pnpm = fake_bin.join("pnpm");
-    fs::write(
+    write_executable_test_script(
         &fake_pnpm,
         r#"#!/bin/sh
 set -eu
@@ -111,9 +111,7 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&fake_pnpm, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let install_count = repo.join("install-count");
     let install_cwd = repo.join("install-cwd");
@@ -309,7 +307,6 @@ esac
 #[test]
 fn generated_web_checks_recover_interrupted_and_contended_stale_install_locks() {
     use std::ffi::OsString;
-    use std::os::unix::fs::PermissionsExt;
     use std::process::Stdio;
 
     let _guard = lock_env();
@@ -360,7 +357,7 @@ fi
     );
 
     let fake_npm = fake_bin.join("npm");
-    fs::write(
+    write_executable_test_script(
         &fake_npm,
         r#"#!/bin/sh
 set -eu
@@ -380,9 +377,7 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&fake_npm, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let recovery_barrier = repo.join("recovery-barrier");
     let recovery_moves = repo.join("recovery-moves");
@@ -612,8 +607,6 @@ fn assert_unverified_live_lock_owners_are_preserved(
     install_lock: &Path,
     command: &impl Fn() -> std::process::Command,
 ) {
-    use std::os::unix::fs::PermissionsExt;
-
     let kill_failure_env = repo.join("kill-failure-env");
     fs::write(
         &kill_failure_env,
@@ -621,7 +614,7 @@ fn assert_unverified_live_lock_owners_are_preserved(
     )
     .unwrap();
     let probe_node = repo.join("probe-node");
-    fs::write(
+    write_executable_test_script(
         &probe_node,
         r#"#!/bin/sh
 if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-process-probe" ]; then
@@ -632,9 +625,7 @@ if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-process-probe" ]; then
 fi
 exec node "$@"
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&probe_node, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let simulated_owner = format!(
         "{} simulated-permission-owner RecordedStart\n",
         std::process::id()
@@ -684,7 +675,6 @@ exec node "$@"
 #[test]
 fn generated_web_checks_wait_for_live_installs_and_never_suggest_removing_their_lock() {
     use std::ffi::OsString;
-    use std::os::unix::fs::PermissionsExt;
 
     let _guard = lock_env();
     let temp = tempdir().unwrap();
@@ -708,7 +698,7 @@ fn generated_web_checks_wait_for_live_installs_and_never_suggest_removing_their_
     let fake_bin = repo.join("fake-bin");
     fs::create_dir_all(&fake_bin).unwrap();
     let fake_npm = fake_bin.join("npm");
-    fs::write(
+    write_executable_test_script(
         &fake_npm,
         r#"#!/bin/sh
 set -eu
@@ -729,9 +719,7 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&fake_npm, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let install_count = repo.join("install-count");
     let install_active = repo.join("install-active");
@@ -865,7 +853,6 @@ fn reset_install_worker_fixture(repo: &Path, install_active: &Path, fixture_file
 #[test]
 fn generated_web_install_worker_survives_parent_sigkill_without_overlapping_install() {
     use std::ffi::OsString;
-    use std::os::unix::fs::PermissionsExt;
     use std::process::Stdio;
 
     let _guard = lock_env();
@@ -891,7 +878,7 @@ fn generated_web_install_worker_survives_parent_sigkill_without_overlapping_inst
     let fake_bin = repo.join("fake-bin");
     fs::create_dir_all(&fake_bin).unwrap();
     let fake_npm = fake_bin.join("npm");
-    fs::write(
+    write_executable_test_script(
         &fake_npm,
         r#"#!/bin/sh
 set -eu
@@ -918,9 +905,7 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&fake_npm, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let install_active = repo.join("install-active");
     let install_overlap = repo.join("install-overlap");
@@ -1032,7 +1017,6 @@ esac
 #[test]
 fn generated_web_install_worker_preserves_status_after_wait_without_pid_probe() {
     use std::ffi::OsString;
-    use std::os::unix::fs::PermissionsExt;
 
     let _guard = lock_env();
     let temp = tempdir().unwrap();
@@ -1056,7 +1040,7 @@ fn generated_web_install_worker_preserves_status_after_wait_without_pid_probe() 
     let fake_bin = repo.join("fake-bin");
     fs::create_dir_all(&fake_bin).unwrap();
     let fake_npm = fake_bin.join("npm");
-    fs::write(
+    write_executable_test_script(
         &fake_npm,
         r#"#!/bin/sh
 set -eu
@@ -1070,9 +1054,7 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&fake_npm, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let bash_env = repo.join("simulate-post-wait-pid-reuse");
     fs::write(

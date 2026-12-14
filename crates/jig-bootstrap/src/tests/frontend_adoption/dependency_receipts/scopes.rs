@@ -351,39 +351,20 @@ fn generated_web_dependency_fingerprints_isolate_mixed_root_and_app_scopes() {
     let temp = tempdir().unwrap();
     let template = materialize_template_worktree();
     let repo = temp.path().join("mixed-web-scopes");
-    run_init(InitOpts {
-        path: repo.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
+    init_with_web_answers(
+        &repo,
+        template.path(),
+        AnswerOpts {
             repo_name: Some("mixed-web-scopes".into()),
             sqlx_enabled: Some(false),
             web_package_manager: Some("npm".into()),
             frontend_apps: vec![
-                FrontendApp {
-                    name: "root-web".into(),
-                    dir: "apps/root-web".into(),
-                    coverage_threshold: 80,
-                    kind: "vite".into(),
-                    role: "spa".into(),
-                },
-                FrontendApp {
-                    name: "legacy-web".into(),
-                    dir: "legacy-web".into(),
-                    coverage_threshold: 80,
-                    kind: "vite".into(),
-                    role: "spa".into(),
-                },
+                vite_spa("root-web", "apps/root-web"),
+                vite_spa("legacy-web", "legacy-web"),
             ],
             ..AnswerOpts::default()
         },
-    })
+    )
     .unwrap();
 
     fs::create_dir_all(repo.join("apps/root-web")).unwrap();

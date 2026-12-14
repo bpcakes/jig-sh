@@ -464,7 +464,6 @@ fn generated_web_checks_track_lockfile_install_state(
     yarn_config: Option<&str>,
 ) {
     use std::ffi::OsString;
-    use std::os::unix::fs::PermissionsExt;
 
     let _guard = lock_env();
     let temp = tempdir().unwrap();
@@ -592,9 +591,9 @@ fi
     );
 
     let fake_manager = fake_bin.join(package_manager);
-    fs::write(
-            &fake_manager,
-            r#"#!/bin/sh
+    write_executable_test_script(
+        &fake_manager,
+        r#"#!/bin/sh
 set -eu
 case "${1:-}" in
   --version)
@@ -658,9 +657,7 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 "#,
-        )
-        .unwrap();
-    fs::set_permissions(&fake_manager, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let install_count = repo.join("install-count");
     let install_argv = repo.join("install-argv");

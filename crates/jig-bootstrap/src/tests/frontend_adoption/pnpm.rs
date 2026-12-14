@@ -6,14 +6,12 @@ fn init_pnpm_dependency_checker_fixture(
     repo: &Path,
     template: &Path,
 ) -> (std::ffi::OsString, PathBuf, PathBuf) {
-    use std::os::unix::fs::PermissionsExt;
-
     init_web_fixture(repo, template, "pnpm-checker-fixture", "pnpm");
 
     let fake_bin = repo.join("fake-bin");
     fs::create_dir_all(&fake_bin).unwrap();
     let fake_pnpm = fake_bin.join("pnpm");
-    fs::write(
+    write_executable_test_script(
         &fake_pnpm,
         r#"#!/bin/sh
 set -eu
@@ -69,12 +67,10 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&fake_pnpm, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let fake_corepack = fake_bin.join("corepack");
-    fs::write(
+    write_executable_test_script(
         &fake_corepack,
         r#"#!/bin/sh
 set -eu
@@ -95,9 +91,7 @@ if [ -n "${COREPACK_QUERY_MARKER:-}" ]; then printf '%s\n' "$*" >> "$COREPACK_QU
 shift
 exec "$(dirname "$0")/pnpm" "$@"
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&fake_corepack, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let mut path = std::ffi::OsString::from(fake_bin.as_os_str());
     path.push(":");

@@ -1,11 +1,16 @@
 use super::*;
 
-fn init_web_fixture(
-    repo: &Path,
-    template: &Path,
-    repo_name: impl Into<String>,
-    package_manager: &str,
-) {
+fn vite_spa(name: &str, dir: &str) -> FrontendApp {
+    FrontendApp {
+        name: name.into(),
+        dir: dir.into(),
+        coverage_threshold: 80,
+        kind: "vite".into(),
+        role: "spa".into(),
+    }
+}
+
+fn init_with_web_answers(repo: &Path, template: &Path, answers: AnswerOpts) -> Result<InitReport> {
     run_init(InitOpts {
         path: repo.to_path_buf(),
         scaffold: ScaffoldOpts::default(),
@@ -13,23 +18,32 @@ fn init_web_fixture(
         template_mode: None,
         vcs_ref: None,
         force: false,
-        defaults: true,
+        // File fixtures exercise supplied answers without any CLI defaults.
+        defaults: answers.answers_file.is_none(),
         no_input: true,
         no_vault: true,
-        answers: AnswerOpts {
+        answers,
+    })
+}
+
+#[track_caller]
+fn init_web_fixture(
+    repo: &Path,
+    template: &Path,
+    repo_name: impl Into<String>,
+    package_manager: &str,
+) {
+    init_with_web_answers(
+        repo,
+        template,
+        AnswerOpts {
             repo_name: Some(repo_name.into()),
             sqlx_enabled: Some(false),
             web_package_manager: Some(package_manager.into()),
-            frontend_apps: vec![FrontendApp {
-                name: "web".into(),
-                dir: "apps/web".into(),
-                coverage_threshold: 80,
-                kind: "vite".into(),
-                role: "spa".into(),
-            }],
+            frontend_apps: vec![vite_spa("web", "apps/web")],
             ..AnswerOpts::default()
         },
-    })
+    )
     .unwrap();
 }
 

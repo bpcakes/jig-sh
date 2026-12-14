@@ -7,7 +7,6 @@ use root_authority::*;
 #[test]
 fn generated_web_checks_keep_app_local_yarn_lock_authoritative() {
     use std::ffi::OsString;
-    use std::os::unix::fs::PermissionsExt;
 
     let _guard = lock_env();
     let temp = tempdir().unwrap();
@@ -53,7 +52,7 @@ fn generated_web_checks_keep_app_local_yarn_lock_authoritative() {
     );
 
     let fake_yarn = fake_bin.join("yarn");
-    fs::write(
+    write_executable_test_script(
         &fake_yarn,
         r#"#!/bin/sh
 set -eu
@@ -92,9 +91,7 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&fake_yarn, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let install_count = repo.join("install-count");
     let install_cwd = repo.join("install-cwd");
@@ -204,7 +201,6 @@ esac
 #[test]
 fn generated_root_yarn_receipt_tracks_nested_app_authority_and_runtime_assets() {
     use std::ffi::OsString;
-    use std::os::unix::fs::PermissionsExt;
 
     let _guard = lock_env();
     let temp = tempdir().unwrap();
@@ -212,17 +208,10 @@ fn generated_root_yarn_receipt_tracks_nested_app_authority_and_runtime_assets() 
     let repo = temp.path().join("root-yarn-nested-authority");
     let app_dir = "apps/group/web";
 
-    run_init(InitOpts {
-        path: repo.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
+    init_with_web_answers(
+        &repo,
+        template.path(),
+        AnswerOpts {
             repo_name: Some("root-yarn-nested-authority".into()),
             sqlx_enabled: Some(false),
             web_package_manager: Some("yarn".into()),
@@ -235,7 +224,7 @@ fn generated_root_yarn_receipt_tracks_nested_app_authority_and_runtime_assets() 
             }],
             ..AnswerOpts::default()
         },
-    })
+    )
     .unwrap();
 
     fs::create_dir_all(repo.join(app_dir)).unwrap();
@@ -260,7 +249,7 @@ fn generated_root_yarn_receipt_tracks_nested_app_authority_and_runtime_assets() 
     let fake_bin = repo.join("fake-bin");
     fs::create_dir_all(&fake_bin).unwrap();
     let fake_yarn = fake_bin.join("yarn");
-    fs::write(
+    write_executable_test_script(
         &fake_yarn,
         r#"#!/bin/sh
 set -eu
@@ -301,9 +290,7 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&fake_yarn, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let install_count = repo.join("install-count");
     let yarn_execution_marker = repo.join("unexpected-yarn-execution");
@@ -332,7 +319,6 @@ esac
 #[test]
 fn generated_web_checks_preserve_and_override_inherited_yarn_berry_linker() {
     use std::ffi::OsString;
-    use std::os::unix::fs::PermissionsExt;
 
     let _guard = lock_env();
     let temp = tempdir().unwrap();
@@ -366,9 +352,9 @@ fn generated_web_checks_preserve_and_override_inherited_yarn_berry_linker() {
     let fake_bin = repo.join("fake-bin");
     fs::create_dir_all(&fake_bin).unwrap();
     let fake_yarn = fake_bin.join("yarn");
-    fs::write(
+    write_executable_test_script(
         &fake_yarn,
-r#"#!/bin/sh
+        r#"#!/bin/sh
 set -eu
 case "${1:-}" in
   --version)
@@ -408,9 +394,7 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&fake_yarn, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let mut path = OsString::from(fake_bin.as_os_str());
     path.push(":");
     path.push(std::env::var_os("PATH").unwrap_or_default());
@@ -456,7 +440,6 @@ esac
 #[test]
 fn generated_yarn_berry_accepts_historical_inline_loader_formats() {
     use std::ffi::OsString;
-    use std::os::unix::fs::PermissionsExt;
 
     let _guard = lock_env();
     let temp = tempdir().unwrap();
@@ -483,7 +466,7 @@ fn generated_yarn_berry_accepts_historical_inline_loader_formats() {
         let fake_bin = repo.join("fake-bin");
         fs::create_dir_all(&fake_bin).unwrap();
         let fake_yarn = fake_bin.join("yarn");
-        fs::write(
+        write_executable_test_script(
             &fake_yarn,
             r#"#!/bin/sh
 set -eu
@@ -533,9 +516,7 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 "#,
-        )
-        .unwrap();
-        fs::set_permissions(&fake_yarn, fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let mut path = OsString::from(fake_bin.as_os_str());
         path.push(":");
         path.push(std::env::var_os("PATH").unwrap_or_default());
@@ -610,7 +591,6 @@ esac
 #[test]
 fn generated_yarn_classic_stamps_actual_artifacts_and_proves_referenced_packages() {
     use std::ffi::OsString;
-    use std::os::unix::fs::PermissionsExt;
 
     let _guard = lock_env();
     let temp = tempdir().unwrap();
@@ -642,7 +622,7 @@ fn generated_yarn_classic_stamps_actual_artifacts_and_proves_referenced_packages
     let fake_bin = repo.join("fake-bin");
     fs::create_dir_all(&fake_bin).unwrap();
     let fake_yarn = fake_bin.join("yarn");
-    fs::write(
+    write_executable_test_script(
         &fake_yarn,
         r#"#!/bin/sh
 set -eu
@@ -690,9 +670,7 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&fake_yarn, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let mut path = OsString::from(fake_bin.as_os_str());
     path.push(":");
     path.push(std::env::var_os("PATH").unwrap_or_default());
