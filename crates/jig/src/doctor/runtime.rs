@@ -145,6 +145,40 @@ impl<'a> RuntimeFacts<'a> {
     }
 }
 
+fn runtime_executable() -> Option<String> {
+    std::env::current_exe()
+        .ok()
+        .map(|path| path.to_string_lossy().into_owned())
+}
+
+struct RepairCommands {
+    managed_manifest_exists: bool,
+    full: String,
+    launcher_only: String,
+}
+
+impl RepairCommands {
+    fn new(root: &Path, executable: Option<&str>) -> Self {
+        let executable = executable
+            .map(jig_repository::shell::quote)
+            .unwrap_or_else(|| "jig".into());
+        let repository = jig_repository::shell::quote(&root.to_string_lossy());
+        let managed_manifest_exists = root
+            .join(jig_bootstrap::MANAGED_PATHS_MANIFEST_PATH)
+            .is_file();
+        let full = if managed_manifest_exists {
+            format!("{executable} update {repository} --force")
+        } else {
+            format!("{executable} adopt {repository} --write --force")
+        };
+        Self {
+            managed_manifest_exists,
+            full,
+            launcher_only: format!("{executable} update {repository} --launcher-only --force"),
+        }
+    }
+}
+
 pub(super) fn runtime_check(
     root: &Path,
     contract_version: Option<u32>,
@@ -152,9 +186,7 @@ pub(super) fn runtime_check(
     config_valid: bool,
 ) -> DoctorCheck {
     let current_version = env!("CARGO_PKG_VERSION");
-    let runtime_executable = std::env::current_exe()
-        .ok()
-        .map(|path| path.to_string_lossy().into_owned());
+    let runtime_executable = runtime_executable();
     let script_path = root.join("scripts/jig");
     let installer_path = root.join("scripts/install-jig.sh");
     let launcher = launcher_version(&script_path);
@@ -178,14 +210,11 @@ pub(super) fn runtime_check(
     let detail = diagnosis.detail(current_version, &contract_label);
     let status = diagnosis.status();
     let fix = if !ok {
-        let executable = runtime_executable
-            .as_deref()
-            .map(jig_repository::shell::quote)
-            .unwrap_or_else(|| "jig".into());
-        let repository = jig_repository::shell::quote(&root.to_string_lossy());
-        let managed_manifest_exists = root
-            .join(jig_bootstrap::MANAGED_PATHS_MANIFEST_PATH)
-            .is_file();
+        let RepairCommands {
+            managed_manifest_exists,
+            full,
+            launcher_only,
+        } = RepairCommands::new(root, runtime_executable.as_deref());
         let narrow_repair_recognizable =
             jig_bootstrap::launcher_only_repair_scripts_are_recognizable(root);
         if let RuntimeDiagnosis::UnsupportedContract(version) = diagnosis {
@@ -200,11 +229,11 @@ pub(super) fn runtime_check(
         } else if diagnosis == RuntimeDiagnosis::ContractUnreadable {
             if managed_manifest_exists {
                 Some(format!(
-                    "The repository contract manifest must be repaired before a narrow launcher repair can preserve its epoch. Bypass the repo wrapper with the currently running binary: `{executable} update {repository} --force`, then rerun `scripts/jig doctor`. If that binary is unavailable, run `cargo install jig-sh` first."
+                    "The repository contract manifest must be repaired before a narrow launcher repair can preserve its epoch. Bypass the repo wrapper with the currently running binary: `{full}`, then rerun `scripts/jig doctor`. If that binary is unavailable, run `cargo install jig-sh` first."
                 ))
             } else {
                 Some(format!(
-                    "The repository contract manifest and {} cannot establish a safe repair epoch or ownership. Review the repository's current harness footprint and answer overrides, then run `{executable} adopt {repository} --write --force`; rerun `scripts/jig doctor` afterward. If that binary is unavailable, run `cargo install jig-sh` first.",
+                    "The repository contract manifest and {} cannot establish a safe repair epoch or ownership. Review the repository's current harness footprint and answer overrides, then run `{full}`; rerun `scripts/jig doctor` afterward. If that binary is unavailable, run `cargo install jig-sh` first.",
                     jig_bootstrap::MANAGED_PATHS_MANIFEST_PATH
                 ))
             }
@@ -212,7 +241,7 @@ pub(super) fn runtime_check(
             && (!launcher_present || !installer_present || !narrow_repair_recognizable)
         {
             Some(format!(
-                "The generated launcher pair and {} cannot establish narrow repair ownership. Review the repository's current harness footprint and answer overrides, then run `{executable} adopt {repository} --write --force`; rerun `scripts/jig doctor` afterward. If that binary is unavailable, run `cargo install jig-sh` first.",
+                "The generated launcher pair and {} cannot establish narrow repair ownership. Review the repository's current harness footprint and answer overrides, then run `{full}`; rerun `scripts/jig doctor` afterward. If that binary is unavailable, run `cargo install jig-sh` first.",
                 jig_bootstrap::MANAGED_PATHS_MANIFEST_PATH
             ))
         } else if managed_manifest_exists
@@ -220,19 +249,19 @@ pub(super) fn runtime_check(
             && narrow_repair_recognizable
         {
             Some(format!(
-                "Bypass the legacy repo wrapper and migrate the full harness with the currently running binary: `{executable} update {repository} --force`, then rerun `scripts/jig doctor`. If the full update cannot start through the legacy wrapper, use `{executable} update {repository} --launcher-only --force` as the narrow recovery step first."
+                "Bypass the legacy repo wrapper and migrate the full harness with the currently running binary: `{full}`, then rerun `scripts/jig doctor`. If the full update cannot start through the legacy wrapper, use `{launcher_only}` as the narrow recovery step first."
             ))
         } else {
             let ownership_follow_up = if managed_manifest_exists {
                 String::new()
             } else {
                 format!(
-                    " Because {} is missing, review the current footprint and answer overrides, then run `{executable} adopt {repository} --write --force` before a full update.",
+                    " Because {} is missing, review the current footprint and answer overrides, then run `{full}` before a full update.",
                     jig_bootstrap::MANAGED_PATHS_MANIFEST_PATH
                 )
             };
             Some(format!(
-                "Bypass the repo wrapper with the currently running binary: `{executable} update {repository} --launcher-only --force`, then rerun `scripts/jig doctor`. If that binary is unavailable, run `cargo install jig-sh` first.{ownership_follow_up}"
+                "Bypass the repo wrapper with the currently running binary: `{launcher_only}`, then rerun `scripts/jig doctor`. If that binary is unavailable, run `cargo install jig-sh` first.{ownership_follow_up}"
             ))
         }
     } else {
@@ -285,22 +314,18 @@ pub(super) fn launcher_repair_seed_stamp_is_present(root: &Path, contract_versio
 }
 
 pub(super) fn launcher_repair_cache_check(root: &Path, contract_version: u32) -> DoctorCheck {
-    let executable = std::env::current_exe()
-        .ok()
-        .as_deref()
-        .map(|path| jig_repository::shell::quote(&path.to_string_lossy()))
-        .unwrap_or_else(|| "jig".into());
-    let repository = jig_repository::shell::quote(&root.to_string_lossy());
-    let managed_manifest_exists = root
-        .join(jig_bootstrap::MANAGED_PATHS_MANIFEST_PATH)
-        .is_file();
+    let RepairCommands {
+        managed_manifest_exists,
+        full,
+        ..
+    } = RepairCommands::new(root, runtime_executable().as_deref());
     let fix = if managed_manifest_exists {
         format!(
-            "Replace the repair seed with a cache built from the configured source: `{executable} update {repository} --force`, then rerun `scripts/jig doctor`."
+            "Replace the repair seed with a cache built from the configured source: `{full}`, then rerun `scripts/jig doctor`."
         )
     } else {
         format!(
-            "Establish exact managed-path ownership and replace the repair seed: review the current harness footprint and answer overrides, then run `{executable} adopt {repository} --write --force`; rerun `scripts/jig doctor` afterward."
+            "Establish exact managed-path ownership and replace the repair seed: review the current harness footprint and answer overrides, then run `{full}`; rerun `scripts/jig doctor` afterward."
         )
     };
     check(
@@ -329,155 +354,123 @@ pub(super) fn launcher_repair_staging_check_at(
     root: &Path,
     now: SystemTime,
 ) -> Option<DoctorCheck> {
-    let cache_base = runtime_cache_base(root);
-    let entries = match fs::read_dir(&cache_base) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
-        Err(error) => {
-            return Some(check(
-                "launcher_repair_staging",
-                "Launcher repair staging",
-                false,
-                false,
-                "inspection failed",
-                format!("could not inspect {}: {error}", cache_base.display()),
-            ));
-        }
-    };
-    let mut leftovers = Vec::new();
-    for entry in entries {
-        let Ok(entry) = entry else {
-            continue;
-        };
-        if !entry
-            .file_name()
-            .to_string_lossy()
-            .starts_with(LAUNCHER_REPAIR_STAGING_PREFIX)
-        {
-            continue;
-        }
-        let path = entry.path();
-        let Ok(metadata) = fs::symlink_metadata(&path) else {
-            continue;
-        };
-        if !metadata.file_type().is_dir() {
-            continue;
-        }
-        let Ok(modified) = metadata.modified() else {
-            continue;
-        };
-        let Ok(age) = now.duration_since(modified) else {
-            continue;
-        };
-        if age < LAUNCHER_REPAIR_STAGING_DOCTOR_MIN_AGE {
-            continue;
-        }
-        leftovers.push(path);
-    }
-    if leftovers.is_empty() {
-        return None;
-    }
-    leftovers.sort();
-    let detail = leftovers
-        .iter()
-        .take(8)
-        .map(|path| path.display().to_string())
-        .collect::<Vec<_>>()
-        .join(", ");
-    let overflow = leftovers.len().saturating_sub(8);
-    let detail = if overflow == 0 {
-        detail
-    } else {
-        format!("{detail}, and {overflow} more")
-    };
-    Some(check(
-        "launcher_repair_staging",
-        "Launcher repair staging",
-        false,
-        false,
-        "recovery artifacts",
-        format!(
-            "found {} launcher-repair staging director{}: {detail}",
-            leftovers.len(),
-            if leftovers.len() == 1 { "y" } else { "ies" }
-        ),
-    )
-    .with_fix(
-        "Inspect backup-* and displaced-* entries for recovery data, then remove each reported staging directory after recovery is complete.",
-    )
-    .with_data(json!({
-        "cache_base": cache_base.display().to_string(),
-        "paths": leftovers,
-    })))
+    CacheInspection::RepairStaging { now }.check(root)
 }
 
 pub(super) fn legacy_version_cache_check(root: &Path) -> Option<DoctorCheck> {
-    let cache_base = runtime_cache_base(root);
-    let entries = match fs::read_dir(&cache_base) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
-        Err(error) => {
-            return Some(check(
-                "legacy_runtime_cache",
-                "Legacy runtime cache",
-                false,
-                false,
-                "inspection failed",
-                format!("could not inspect {}: {error}", cache_base.display()),
-            ));
+    CacheInspection::LegacyRuntime.check(root)
+}
+
+enum CacheInspection {
+    RepairStaging { now: SystemTime },
+    LegacyRuntime,
+}
+
+impl CacheInspection {
+    fn matches(&self, entry: &fs::DirEntry) -> bool {
+        match self {
+            Self::RepairStaging { now } => {
+                if !entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(LAUNCHER_REPAIR_STAGING_PREFIX)
+                {
+                    return false;
+                }
+                let Ok(metadata) = fs::symlink_metadata(entry.path()) else {
+                    return false;
+                };
+                metadata.is_dir()
+                    && metadata
+                        .modified()
+                        .ok()
+                        .and_then(|modified| now.duration_since(modified).ok())
+                        .is_some_and(|age| age >= LAUNCHER_REPAIR_STAGING_DOCTOR_MIN_AGE)
+            }
+            Self::LegacyRuntime => {
+                entry.file_type().is_ok_and(|kind| kind.is_dir())
+                    && is_legacy_version_cache_name(&entry.file_name())
+                    && entry
+                        .path()
+                        .join("bin")
+                        .join(format!("jig{}", std::env::consts::EXE_SUFFIX))
+                        .is_file()
+            }
         }
-    };
-    let mut leftovers = entries
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-        .filter(|entry| is_legacy_version_cache_name(&entry.file_name()))
-        .filter(|entry| {
-            entry
-                .path()
-                .join("bin")
-                .join(format!("jig{}", std::env::consts::EXE_SUFFIX))
-                .is_file()
-        })
-        .map(|entry| entry.path())
-        .collect::<Vec<_>>();
-    if leftovers.is_empty() {
-        return None;
     }
-    leftovers.sort();
-    let detail = leftovers
-        .iter()
-        .take(8)
-        .map(|path| path.display().to_string())
-        .collect::<Vec<_>>()
-        .join(", ");
-    let overflow = leftovers.len().saturating_sub(8);
-    let detail = if overflow == 0 {
-        detail
-    } else {
-        format!("{detail}, and {overflow} more")
-    };
-    Some(
-        check(
-            "legacy_runtime_cache",
-            "Legacy runtime cache",
-            false,
-            false,
-            "cleanup available",
-            format!(
-                "found {} product-version-keyed runtime cache director{} left by the pre-contract layout: {detail}",
-                leftovers.len(),
-                if leftovers.len() == 1 { "y" } else { "ies" }
-            ),
-        )
-        .with_fix(
-            "Complete the full harness update, confirm `scripts/jig doctor` reports a compatible contract-keyed runtime, then remove the reported legacy cache directories.",
-        )
-        .with_data(json!({
+
+    fn check(&self, root: &Path) -> Option<DoctorCheck> {
+        let (id, label) = match self {
+            Self::RepairStaging { .. } => ("launcher_repair_staging", "Launcher repair staging"),
+            Self::LegacyRuntime => ("legacy_runtime_cache", "Legacy runtime cache"),
+        };
+        let cache_base = runtime_cache_base(root);
+        let entries = match fs::read_dir(&cache_base) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(error) => {
+                return Some(check(
+                    id,
+                    label,
+                    false,
+                    false,
+                    "inspection failed",
+                    format!("could not inspect {}: {error}", cache_base.display()),
+                ));
+            }
+        };
+        let mut paths = entries
+            .filter_map(Result::ok)
+            .filter(|entry| self.matches(entry))
+            .map(|entry| entry.path())
+            .collect::<Vec<_>>();
+        if paths.is_empty() {
+            return None;
+        }
+        paths.sort();
+        let count = paths.len();
+        let noun = if count == 1 {
+            "directory"
+        } else {
+            "directories"
+        };
+        const PREVIEW_LIMIT: usize = 8;
+        let mut detail = paths
+            .iter()
+            .take(PREVIEW_LIMIT)
+            .map(|path| path.display().to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        if count > PREVIEW_LIMIT {
+            detail.push_str(&format!(", and {} more", count - PREVIEW_LIMIT));
+        }
+        let mut data = json!({
             "cache_base": cache_base.display().to_string(),
-            "paths": leftovers,
-            "cache_layout": INSTALLER_CACHE_LAYOUT_MARKER,
-        })),
-    )
+            "paths": paths,
+        });
+        let (status, detail, fix) = match self {
+            Self::RepairStaging { .. } => (
+                "recovery artifacts",
+                format!("found {count} launcher-repair staging {noun}: {detail}"),
+                "Inspect backup-* and displaced-* entries for recovery data, then remove each reported staging directory after recovery is complete.",
+            ),
+            Self::LegacyRuntime => {
+                data["cache_layout"] = json!(INSTALLER_CACHE_LAYOUT_MARKER);
+                (
+                    "cleanup available",
+                    format!(
+                        "found {count} product-version-keyed runtime cache {noun} left by the pre-contract layout: {detail}"
+                    ),
+                    "Complete the full harness update, confirm `scripts/jig doctor` reports a compatible contract-keyed runtime, then remove the reported legacy cache directories.",
+                )
+            }
+        };
+        Some(
+            check(id, label, false, false, status, detail)
+                .with_fix(fix)
+                .with_data(data),
+        )
+    }
 }
 
 pub(super) fn is_legacy_version_cache_name(name: &OsStr) -> bool {
@@ -499,22 +492,18 @@ pub(super) fn is_legacy_version_cache_name(name: &OsStr) -> bool {
 }
 
 pub(super) fn contract_migration_check(root: &Path, contract_version: u32) -> DoctorCheck {
-    let executable = std::env::current_exe()
-        .ok()
-        .as_deref()
-        .map(|path| jig_repository::shell::quote(&path.to_string_lossy()))
-        .unwrap_or_else(|| "jig".into());
-    let repository = jig_repository::shell::quote(&root.to_string_lossy());
-    let managed_manifest_exists = root
-        .join(jig_bootstrap::MANAGED_PATHS_MANIFEST_PATH)
-        .is_file();
+    let RepairCommands {
+        managed_manifest_exists,
+        full,
+        ..
+    } = RepairCommands::new(root, runtime_executable().as_deref());
     let fix = if managed_manifest_exists {
         format!(
-            "Migrate while this compatible runtime is available: `{executable} update {repository} --force`, then rerun `scripts/jig doctor`."
+            "Migrate while this compatible runtime is available: `{full}`, then rerun `scripts/jig doctor`."
         )
     } else {
         format!(
-            "Establish exact ownership and migrate while this compatible runtime is available: review the current footprint and answer overrides, then run `{executable} adopt {repository} --write --force`; rerun `scripts/jig doctor` afterward."
+            "Establish exact ownership and migrate while this compatible runtime is available: review the current footprint and answer overrides, then run `{full}`; rerun `scripts/jig doctor` afterward."
         )
     };
     check(
