@@ -13,11 +13,6 @@ pub(super) fn write_fixture_repo(root: &Path) {
             r#"
 [commands]
 custom_check_command = "printf 'manifest target ran\n'"
-
-[[work.gates]]
-id = "custom"
-kind = "check"
-tool = "jig.custom_check"
 "#,
         )
         .required_commands(["custom_check_command"])
@@ -187,11 +182,6 @@ targets = [
   { component = "web", action = "file-loc" },
   { component = "docs", action = "file-loc" },
 ]
-
-[[work.gates]]
-id = "web-file-loc"
-kind = "evidence"
-target = "web:file-loc"
 "#,
     )
     .unwrap();

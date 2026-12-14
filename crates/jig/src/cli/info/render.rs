@@ -38,15 +38,6 @@ pub(in crate::cli) fn format_info_summary(value: &serde_json::Value) -> String {
             "Vault: worktree-local, not shared with the main checkout; run `scripts/jig vault status` for details".to_string(),
         );
     }
-    if let Some(check_tools) = value["check_tools"].as_array() {
-        lines.push(format!(
-            "Check tools: {}",
-            string_list(Some(check_tools)).join(", ")
-        ));
-    }
-    if let Some(work_gates) = value["work_gates"].as_array() {
-        lines.push(format!("Work gates: {}", work_gates.len()));
-    }
     lines.push(format!(
         "Dev apps: {}",
         value["dev_apps"].as_array().map(Vec::len).unwrap_or(0)

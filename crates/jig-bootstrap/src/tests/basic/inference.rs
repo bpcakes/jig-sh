@@ -98,8 +98,7 @@ sqlx = { workspace = true }
     assert_inferred_profile(&output);
     assert_inferred_gates(&output);
     assert_inferred_ownership(&output);
-    let answers = assert_inferred_config(&repo);
-    assert_rendered_work_gates(&output, &answers);
+    assert_inferred_config(&repo);
     assert!(!repo.join("crates/api/AGENTS.md").exists());
 }
 

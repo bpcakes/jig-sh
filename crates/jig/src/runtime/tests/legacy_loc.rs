@@ -21,9 +21,6 @@ printf 'legacy command LOC passed\n'
             r#"
 [commands]
 rust_file_loc_command = "bash scripts/check-file-loc.sh"
-
-[work]
-checks = ["jig.rust_file_loc"]
 "#,
         )
         .required_commands(["rust_file_loc_command"])

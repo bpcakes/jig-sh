@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::fs;
 use std::io::{self, BufRead, Read};
 
-use serde_json::{Value, json};
+use serde_json::json;
 use tempfile::tempdir;
 
 use super::*;
@@ -158,11 +158,7 @@ fn dashboard_scanner_reports_a_later_oversized_record_offset() {
     let oversized = error.downcast_ref::<JsonlRecordTooLarge>().unwrap();
 
     assert_eq!(oversized.start_offset(), prefix.len() as u64);
-    assert!(
-        error
-            .to_string()
-            .contains("no automatic compaction command")
-    );
+    assert!(error.to_string().contains("scripts/jig state diagnose"));
 }
 
 #[test]
@@ -256,118 +252,4 @@ fn raw_scanner_checks_cancellation_while_building_a_large_record() {
     assert_eq!(error.to_string(), "status collection was cancelled");
     assert!(!visited.get());
     assert!(checks.get() > 12);
-}
-
-#[test]
-fn raw_rewrite_preserves_kept_bytes_and_publishes_validated_output() {
-    let temp = tempdir().unwrap();
-    let path = temp.path().join("events.jsonl");
-    let first = br#"{"id":1,"unknown":{"nested":true}}   "#;
-    let mut source = first.to_vec();
-    source.extend_from_slice(b"\n\n{\"id\":2}\n{\"id\":3}\n");
-    fs::write(&path, &source).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
-    }
-
-    let stats = with_jsonl_write_lock(&path, |guard| {
-        rewrite_jsonl_raw_locked(
-            guard,
-            &path,
-            &|| false,
-            |record| {
-                let value: Value = serde_json::from_slice(record.bytes)?;
-                Ok(match value["id"].as_u64().unwrap() {
-                    1 => RawJsonlRewrite::Keep,
-                    2 => RawJsonlRewrite::Replace(br#"{"id":2,"changed":true}"#.to_vec()),
-                    3 => RawJsonlRewrite::Drop,
-                    _ => unreachable!(),
-                })
-            },
-            |temp_path| {
-                let values = read_jsonl::<Value>(temp_path)?;
-                assert_eq!(values.len(), 2);
-                assert_eq!(values[1], json!({ "id": 2, "changed": true }));
-                Ok(())
-            },
-        )
-    })
-    .unwrap();
-
-    let mut expected = first.to_vec();
-    expected.extend_from_slice(b"\n\n{\"id\":2,\"changed\":true}\n");
-    assert_eq!(fs::read(&path).unwrap(), expected);
-    assert_eq!(stats.input.records, 3);
-    assert_eq!(stats.output.records, 2);
-    assert_eq!(stats.kept_records, 1);
-    assert_eq!(stats.replaced_records, 1);
-    assert_eq!(stats.dropped_records, 1);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-            0o640
-        );
-    }
-}
-
-#[test]
-fn raw_rewrite_validation_failure_leaves_source_exactly_unchanged() {
-    let temp = tempdir().unwrap();
-    let path = temp.path().join("events.jsonl");
-    let source = b"{\"id\":1}\n".to_vec();
-    fs::write(&path, &source).unwrap();
-
-    let error = with_jsonl_write_lock(&path, |guard| {
-        rewrite_jsonl_raw_locked(
-            guard,
-            &path,
-            &|| false,
-            |_| Ok(RawJsonlRewrite::Replace(br#"{"id":2}"#.to_vec())),
-            |_| bail!("semantic validator rejected output"),
-        )
-    })
-    .unwrap_err();
-
-    assert!(
-        error
-            .to_string()
-            .contains("Rewritten JSONL validation failed")
-    );
-    assert_eq!(fs::read(&path).unwrap(), source);
-}
-
-#[test]
-fn raw_rewrite_rejects_malformed_input_and_unterminated_tail_without_mutation() {
-    for source in [
-        b"{\"id\":1}\nnot-json\n".as_slice(),
-        b"{\"id\":1}\n{\"id\":2}".as_slice(),
-    ] {
-        let temp = tempdir().unwrap();
-        let path = temp.path().join("events.jsonl");
-        fs::write(&path, source).unwrap();
-
-        let error = with_jsonl_write_lock(&path, |guard| {
-            rewrite_jsonl_raw_locked(
-                guard,
-                &path,
-                &|| false,
-                |_| Ok(RawJsonlRewrite::Keep),
-                |_| Ok(()),
-            )
-        })
-        .unwrap_err();
-
-        assert_eq!(fs::read(&path).unwrap(), source);
-        assert!(
-            error
-                .to_string()
-                .contains("Failed to parse source JSONL record")
-                || error.to_string().contains("not newline-terminated"),
-            "{error:#}"
-        );
-    }
 }

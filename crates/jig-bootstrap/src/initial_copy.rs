@@ -141,10 +141,6 @@ pub(super) fn render_and_copy_bootstrap_template(
         contract_version: None,
         progress: request.progress,
     })?;
-    notes.extend(super::runtime_config::retired_work_notes(
-        request.seed_repo_path,
-        &staged.destination,
-    )?);
     let file_budget_audit_available = super::renderer::file_budget_audit_available(
         &staged.destination,
         Some(request.destination),
@@ -291,7 +287,7 @@ impl AdoptionRenderPreview {
         file_budget: JsonValue,
     ) -> Result<Self> {
         Ok(Self {
-            generated_gates: generated_gates(staged_context, answers)?,
+            generated_gates: generated_gates(staged_context, answers),
             managed_files: active_paths
                 .iter()
                 .map(|path| path.display().to_string())

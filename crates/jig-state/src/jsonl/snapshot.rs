@@ -209,7 +209,7 @@ pub(super) fn parse_jsonl_file_with_cancellation<T: DeserializeOwned>(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<T>> {
     let mut items = Vec::new();
-    scan_jsonl_file(file, path, cancelled, &mut |record| {
+    scan_jsonl_file_with_limit(file, path, cancelled, None, &mut |record| {
         match serde_json::from_slice(record.bytes) {
             Ok(value) => items.push(value),
             Err(_error) if allow_partial_final && !record.terminated => {}
@@ -226,15 +226,6 @@ pub(super) fn parse_jsonl_file_with_cancellation<T: DeserializeOwned>(
         Ok(())
     })?;
     Ok(items)
-}
-
-pub fn scan_jsonl_file(
-    file: &File,
-    path: &Path,
-    cancelled: &dyn Fn() -> bool,
-    visitor: &mut impl FnMut(RawJsonlRecord<'_>) -> Result<()>,
-) -> Result<JsonlScanStats> {
-    scan_jsonl_file_with_limit(file, path, cancelled, None, visitor)
 }
 
 pub(super) fn scan_jsonl_file_with_limit(
@@ -280,41 +271,12 @@ pub(super) fn scan_jsonl_reader_with_limit(
 }
 
 pub(super) fn scan_jsonl_reader_with_limit_allow_unterminated(
-    reader: impl BufRead,
-    path: &Path,
-    cancelled: &dyn Fn() -> bool,
-    max_record_bytes: Option<usize>,
-    allow_unterminated_final: bool,
-    visitor: &mut impl FnMut(RawJsonlRecord<'_>) -> Result<()>,
-) -> Result<JsonlScanStats> {
-    scan_jsonl_reader_all_with_limit(
-        reader,
-        path,
-        cancelled,
-        max_record_bytes,
-        allow_unterminated_final,
-        &mut |record, blank| {
-            if blank { Ok(()) } else { visitor(record) }
-        },
-    )
-}
-
-pub(super) fn scan_jsonl_reader_all(
-    reader: impl BufRead,
-    path: &Path,
-    cancelled: &dyn Fn() -> bool,
-    visitor: &mut impl FnMut(RawJsonlRecord<'_>, bool) -> Result<()>,
-) -> Result<JsonlScanStats> {
-    scan_jsonl_reader_all_with_limit(reader, path, cancelled, None, false, visitor)
-}
-
-fn scan_jsonl_reader_all_with_limit(
     mut reader: impl BufRead,
     path: &Path,
     cancelled: &dyn Fn() -> bool,
     max_record_bytes: Option<usize>,
     allow_unterminated_final: bool,
-    visitor: &mut impl FnMut(RawJsonlRecord<'_>, bool) -> Result<()>,
+    visitor: &mut impl FnMut(RawJsonlRecord<'_>) -> Result<()>,
 ) -> Result<JsonlScanStats> {
     let mut stats = JsonlScanStats::default();
     let mut line = Vec::new();
@@ -399,12 +361,12 @@ fn reject_oversized_record(
     Ok(())
 }
 
-pub(super) fn finish_raw_line(
+fn finish_raw_line(
     stats: &mut JsonlScanStats,
     start_offset: u64,
     bytes: &[u8],
     terminated: bool,
-    visitor: &mut impl FnMut(RawJsonlRecord<'_>, bool) -> Result<()>,
+    visitor: &mut impl FnMut(RawJsonlRecord<'_>) -> Result<()>,
 ) -> Result<()> {
     stats.physical_lines += 1;
     let line_number = stats.physical_lines;
@@ -413,24 +375,20 @@ pub(super) fn finish_raw_line(
         stats.max_line_bytes = line_bytes;
         stats.max_line_number = Some(line_number);
     }
-    let blank = bytes.iter().all(u8::is_ascii_whitespace);
-    if blank {
+    if bytes.iter().all(u8::is_ascii_whitespace) {
         stats.blank_lines += 1;
-    } else {
-        stats.records += 1;
-        if !terminated {
-            stats.unterminated_final_record = true;
-        }
+        return Ok(());
     }
-    visitor(
-        RawJsonlRecord {
-            line_number,
-            start_offset,
-            bytes,
-            terminated,
-        },
-        blank,
-    )
+    stats.records += 1;
+    if !terminated {
+        stats.unterminated_final_record = true;
+    }
+    visitor(RawJsonlRecord {
+        line_number,
+        start_offset,
+        bytes,
+        terminated,
+    })
 }
 
 #[cfg(test)]

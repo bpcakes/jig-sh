@@ -30,11 +30,10 @@ pub use runtime::{
     FALLBACK_RUNTIME_CACHE_BASE, GIT_RUNTIME_CACHE_BASE, RUNTIME_CACHE_PROFILE_SUFFIX,
 };
 pub use runtime::{
-    JIG_REPO_ROOT_ENV, LAST_WORK_CONFIG_CONTRACT_VERSION, LAUNCHER_REPAIR_STAGING_PREFIX,
-    RepoConfigProbe, RuntimeCacheProfile, WORK_CONFIG_RETIRED_CONTRACT_VERSION,
-    active_contract_versions, active_contract_versions_label, is_active_contract_version,
-    is_supported_contract_version, runtime_cache_base, runtime_profile_cache_name,
-    runtime_profile_cache_path,
+    JIG_REPO_ROOT_ENV, LAUNCHER_REPAIR_STAGING_PREFIX, REPOSITORY_TRACKER_CONTRACT_VERSION,
+    RepoConfigProbe, RuntimeCacheProfile, active_contract_versions, active_contract_versions_label,
+    is_active_contract_version, is_supported_contract_version, runtime_cache_base,
+    runtime_profile_cache_name, runtime_profile_cache_path,
 };
 
 pub use execution_config::ExecutionConfig;
@@ -42,7 +41,6 @@ pub use inputs_policy::validate_inputs_policy;
 pub use migration::{MigrationBackend, RustMigrationLayout, native_migration_backend};
 pub use vault_config::is_valid_vault_scope_id;
 use vault_config::{VaultConfig, VaultScopeConfig};
-pub use work_config::{WorkConfig, WorkEvidenceSelector, WorkGate, validate_gate_path_pattern};
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -149,9 +147,6 @@ struct RepoConfig {
     vault: VaultConfig,
     #[serde(default)]
     dev: DevConfig,
-    /// Retired structured-work settings; only epochs through 8 may declare it.
-    #[serde(default)]
-    work: Option<WorkConfig>,
     #[serde(default)]
     execution: execution_config::ExecutionConfig,
     #[serde(default)]
@@ -643,22 +638,6 @@ impl RepoContext {
         &self.config.dev
     }
 
-    pub fn work_gates(&self) -> Vec<WorkGate> {
-        self.config
-            .work
-            .as_ref()
-            .map(WorkConfig::gates)
-            .unwrap_or_default()
-    }
-
-    pub fn work_check_tools(&self) -> Vec<String> {
-        self.config
-            .work
-            .as_ref()
-            .map(WorkConfig::check_tools)
-            .unwrap_or_default()
-    }
-
     pub fn codex_marketplaces(&self) -> &[CodexMarketplaceConfig] {
         &self.config.agent_tooling.codex.marketplaces
     }
@@ -709,7 +688,6 @@ mod runtime;
 #[cfg(test)]
 mod tests;
 mod vault_config;
-mod work_config;
 
 pub mod backend;
 pub mod frontend_metadata;

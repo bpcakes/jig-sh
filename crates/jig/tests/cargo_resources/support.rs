@@ -162,8 +162,7 @@ while [ ! -f "$EXAMPLE_BARRIER_ROOT/release-$EXAMPLE_RUN_ID" ]; do sleep 0.02; d
     let config = json!({
         "_src_path":"/tmp/template", "_commit":"abc123", "repo_name":"ExampleResourceProject", "default_branch":"main",
         "commands":{"example_check_command":command},
-        "repository":{"components":components,"actions":[action],"profiles":profiles,"default_check_profile":"verify"},
-        "work":{"gates":[{"id":"full","kind":"evidence","profile":"verify"}]}
+        "repository":{"components":components,"actions":[action],"profiles":profiles,"default_check_profile":"verify"}
     });
     fs::write(
         root.join(".jig.toml"),

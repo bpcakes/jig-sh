@@ -83,7 +83,7 @@ fn supported_epochs_are_contiguous_through_nine() {
 }
 
 #[test]
-fn repository_loading_accepts_the_last_work_epoch_and_the_current_epoch() {
+fn repository_loading_accepts_contracts_eight_and_nine() {
     for version in [8, 9] {
         let temp = tempdir().unwrap();
         write_native_contract_fixture(temp.path(), version);
@@ -93,24 +93,11 @@ fn repository_loading_accepts_the_last_work_epoch_and_the_current_epoch() {
 }
 
 #[test]
-fn contract_nine_rejects_work_and_accepts_the_repository_tracker() {
+fn contract_nine_accepts_the_repository_tracker() {
     let temp = tempdir().unwrap();
     write_native_contract_fixture(temp.path(), 9);
     let config_path = temp.path().join(".jig.toml");
     let config = fs::read_to_string(&config_path).unwrap();
-    fs::write(
-        &config_path,
-        format!("{config}\n[work]\nreceipt_metadata = [\"beads\"]\n"),
-    )
-    .unwrap();
-    let error = RepoContext::load_from_root(temp.path().to_path_buf())
-        .unwrap_err()
-        .to_string();
-    assert!(
-        error.starts_with("[work] is not supported by jig contract version 9;"),
-        "{error}"
-    );
-
     fs::write(&config_path, with_tracker(&config)).unwrap();
     RepoContext::load_from_root(temp.path().to_path_buf()).unwrap();
 }
@@ -129,13 +116,22 @@ fn the_repository_tracker_requires_contract_nine() {
         error,
         "[repository] tracker requires jig contract version 9 or later; repository contract is 8"
     );
+}
 
-    fs::write(
-        &config_path,
-        format!("{config}\n[work]\nreceipt_metadata = [\"beads\"]\n"),
-    )
-    .unwrap();
-    RepoContext::load_from_root(temp.path().to_path_buf()).unwrap();
+#[test]
+fn work_is_an_unknown_field_on_old_and_new_contracts() {
+    for version in [8, 9] {
+        let temp = tempdir().unwrap();
+        write_native_contract_fixture(temp.path(), version);
+        let path = temp.path().join(".jig.toml");
+        let config = fs::read_to_string(&path).unwrap();
+        fs::write(path, format!("{config}\n[work]\n")).unwrap();
+        let error = RepoContext::load_from_root(temp.path().to_path_buf()).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("unknown field `work`"),
+            "{error:#}"
+        );
+    }
 }
 
 fn with_tracker(config: &str) -> String {

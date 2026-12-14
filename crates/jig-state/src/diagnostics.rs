@@ -32,7 +32,6 @@ const STATE_STREAMS: [(&str, &str); 5] = [
 /// Streams Jig no longer writes or reads.
 const LEGACY_STREAMS: [&str; 4] = ["sessions", "plans", "decisions", "receipts"];
 const OVERSIZED_RECORD_BYTES: u64 = 1024 * 1024;
-const RUN_RETENTION_RECOMMENDATION_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_DIAGNOSTIC_SAMPLES: usize = 20;
 
 pub fn state_diagnose(ctx: &RepoContext) -> Value {
@@ -500,16 +499,6 @@ fn recommendations(
             "kind": "repair_malformed_state",
             "command": null,
             "reason": "Back up and repair malformed or unterminated state before mutation.",
-        }));
-    }
-    let run_stream_bytes = streams.get("runs").map_or(0, |stream| stream.bytes);
-    if run_stream_bytes >= RUN_RETENTION_RECOMMENDATION_BYTES {
-        recommendations.push(json!({
-            "kind": "archive_runs",
-            "command": "jig state archive --before <YYYY-MM-DD> --dry-run",
-            "reason": format!(
-                "Run state uses {run_stream_bytes} bytes; preview archiving completed run histories after all known runs become terminal."
-            ),
         }));
     }
     let legacy_streams = LEGACY_STREAMS

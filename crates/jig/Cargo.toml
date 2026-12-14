@@ -48,7 +48,6 @@ crossterm.workspace = true
 dirs.workspace = true
 dotenvy.workspace = true
 fs4.workspace = true
-flate2.workspace = true
 globset.workspace = true
 jig-agents.workspace = true
 jig-bootstrap.workspace = true

@@ -3,6 +3,7 @@
 //! restore it deliberately.
 
 use super::*;
+use crate::repository_model::is_frontend_contract_check;
 
 /// Lists the frontend contract checks that the staged `.jig.toml` drops, and
 /// the dependencies it drops from components and targets that both versions

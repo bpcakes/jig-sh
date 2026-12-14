@@ -16,7 +16,7 @@
 
 ## Edit here for X
 
-- Add or change a `.jig.toml` setting: the config struct in `src/lib.rs` or its submodule (`execution_config.rs`, `vault_config.rs`, `work_config.rs`), then its rule in `src/validation.rs`.
+- Add or change a `.jig.toml` setting: the config struct in `src/lib.rs` or its submodule (`execution_config.rs`, `vault_config.rs`), then its rule in `src/validation.rs`.
 - Change supported contract versions: `src/lib.rs` and `src/runtime.rs`. `scripts/check-launcher-template.sh` reads these constants from source, so keep them as single-line `pub const` items.
 - Change which vault scope ids are valid: `is_valid_vault_scope_id` in `src/vault_config.rs`.
 - Change dev-proxy TLD validation: `src/validation.rs`. With the `dev-proxy` feature it delegates to `jig-dev-proxy`; keep the no-feature fallback aligned.

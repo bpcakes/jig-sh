@@ -543,14 +543,6 @@ fn template_error_hint_uses_prompt_free_harness_only_init() {
 }
 
 #[test]
-fn state_archive_help_explains_cutoff() {
-    let archive_help = rendered_help(&["state", "archive"]);
-    assert_help_contains(&archive_help, "--before");
-    assert_help_contains(&archive_help, "YYYY-MM-DD");
-    assert_help_contains(&archive_help, "--dry-run");
-}
-
-#[test]
 fn json_output_flag_is_discoverable() {
     let root_help = Cli::command().render_help().to_string();
     assert_help_contains(&root_help, "--json");

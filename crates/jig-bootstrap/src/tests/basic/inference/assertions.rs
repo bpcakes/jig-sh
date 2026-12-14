@@ -119,7 +119,7 @@ pub(super) fn assert_inferred_ownership(output: &serde_json::Value) {
     );
 }
 
-pub(super) fn assert_inferred_config(repo: &Path) -> String {
+pub(super) fn assert_inferred_config(repo: &Path) {
     let answers = fs::read_to_string(repo.join(".jig.toml")).unwrap();
     for expected in [
         "repo_name = \"inferred-demo\"",
@@ -144,37 +144,4 @@ pub(super) fn assert_inferred_config(repo: &Path) -> String {
         );
     }
     assert!(!answers.contains("schema_dump_command"));
-    answers
-}
-
-pub(super) fn assert_rendered_work_gates(output: &serde_json::Value, answers: &str) {
-    let generated_gates = output["adoption_profile"]["generated_gates"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|gate| gate.as_str().unwrap())
-        .collect::<Vec<_>>();
-    let tools = answers.lines().filter_map(|line| {
-        line.trim()
-            .strip_prefix("tool = \"")
-            .and_then(|value| value.strip_suffix('"'))
-    });
-    for tool in tools {
-        let expected = match tool {
-            "jig.contract_check" => "scripts/jig check contract",
-            "jig.test" => "scripts/jig check test",
-            "jig.typescript_lint" => "scripts/jig check typescript-lint",
-            "jig.typescript_typecheck" => "scripts/jig check typescript-typecheck",
-            "jig.typescript_build" => "scripts/jig check typescript-build",
-            "jig.typescript_coverage" => "scripts/jig check typescript-coverage",
-            "jig.sqlx_check" => "scripts/jig check sqlx",
-            "jig.schema_check" => "scripts/jig check schema",
-            "jig.schema_dump" => "scripts/jig sqlx schema dump",
-            other => panic!("unmapped rendered work gate tool {other}"),
-        };
-        assert!(
-            generated_gates.contains(&expected),
-            "generated_gates missing rendered work gate command {expected}"
-        );
-    }
 }

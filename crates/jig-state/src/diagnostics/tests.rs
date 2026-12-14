@@ -165,7 +165,7 @@ fn diagnose_includes_local_maintenance_cache_usage() {
 }
 
 #[test]
-fn diagnose_recommends_run_archival_and_names_legacy_streams() {
+fn diagnose_names_legacy_streams() {
     let mut streams = BTreeMap::new();
     streams.insert(
         "receipts".into(),
@@ -183,13 +183,6 @@ fn diagnose_recommends_run_archival_and_names_legacy_streams() {
             ..StreamDiagnostics::default()
         },
     );
-    streams.insert(
-        "runs".into(),
-        StreamDiagnostics {
-            bytes: RUN_RETENTION_RECOMMENDATION_BYTES,
-            ..StreamDiagnostics::default()
-        },
-    );
 
     let recommendations = recommendations(
         &streams,
@@ -197,10 +190,6 @@ fn diagnose_recommends_run_archival_and_names_legacy_streams() {
         &MaintenanceCacheDiagnostics::default(),
     );
 
-    assert!(recommendations.iter().any(|recommendation| {
-        recommendation["kind"] == "archive_runs"
-            && recommendation["command"] == "jig state archive --before <YYYY-MM-DD> --dry-run"
-    }));
     let legacy = recommendations
         .iter()
         .find(|recommendation| recommendation["kind"] == "legacy_state_streams")

@@ -3,7 +3,7 @@ use super::{Context, GitCollection, Path, Result, fs};
 /// Keep this separate from affected-selection ignores: documentation and other
 /// non-code inputs remain source authority even when they do not select a
 /// command. Tracker exclusion requires an explicit typed repository opt-in:
-/// `[repository] tracker` from contract 9, `[work] receipt_metadata` before.
+/// `[repository] tracker`.
 pub(super) fn tracker_state_paths(root: &Path) -> Result<Vec<&'static str>> {
     let contents = match fs::read_to_string(root.join(".jig.toml")) {
         Ok(contents) => contents,
@@ -12,8 +12,6 @@ pub(super) fn tracker_state_paths(root: &Path) -> Result<Vec<&'static str>> {
     };
     #[derive(serde::Deserialize)]
     struct Configuration {
-        #[serde(default)]
-        work: Option<jig_context::WorkConfig>,
         #[serde(default)]
         repository: Option<Repository>,
     }
@@ -24,16 +22,12 @@ pub(super) fn tracker_state_paths(root: &Path) -> Result<Vec<&'static str>> {
     }
     let configuration: Configuration =
         toml::from_str(&contents).context("Failed to parse tracker configuration")?;
-    let mut paths = configuration
-        .work
-        .map(|work| work.receipt_metadata_paths())
-        .unwrap_or_default();
-    if let Some(tracker) = configuration.repository.and_then(|source| source.tracker) {
-        paths.push(tracker.state_path());
-    }
-    paths.sort_unstable();
-    paths.dedup();
-    Ok(paths)
+    Ok(configuration
+        .repository
+        .and_then(|source| source.tracker)
+        .map(|tracker| tracker.state_path())
+        .into_iter()
+        .collect())
 }
 
 pub(super) fn worktree_source_pathspecs(root: &Path) -> Result<Vec<String>> {

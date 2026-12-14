@@ -51,9 +51,7 @@ fn fixture(root: &Path) {
         {"name":"jig.contract_check", "kind":"native", "description":"Validate contract"}
     ]);
     fs::write(manifest_path, serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
-    let mut text = toml::to_string(&config).unwrap();
-    text.push_str("\n[[work.gates]]\nid='verify'\nkind='evidence'\nprofile='verify'\n");
-    fs::write(path, text).unwrap();
+    fs::write(path, toml::to_string(&config).unwrap()).unwrap();
     // A tiny launcher implements the real private handoff without installing a
     // runtime. Its executable path is part of the behavior under test.
     fs::create_dir_all(root.join("scripts")).unwrap();

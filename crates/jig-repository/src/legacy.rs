@@ -32,38 +32,8 @@ pub(super) fn legacy_action(tool: &ManifestTool, target: TargetId) -> Result<Act
     Ok(action)
 }
 
-pub(super) fn legacy_default_targets(
-    actions: &BTreeMap<TargetId, ActionSpec>,
-    aliases: &BTreeMap<String, TargetId>,
-    configured_checks: &[String],
-) -> Result<Vec<TargetId>> {
-    if !configured_checks.is_empty() {
-        let mut targets = BTreeSet::new();
-        for alias in configured_checks {
-            let Some(target) = aliases.get(alias) else {
-                bail!("configured legacy check tool '{alias}' has no repository target");
-            };
-            let action = &actions[target];
-            if action.intent != ActionIntent::Check
-                || !action.effects.contains(&ActionEffect::ReadOnly)
-            {
-                // Legacy work gates historically included `jig.schema_dump`
-                // under kind = "check". Keep that one known compatibility
-                // action addressable, but never silently discard a different
-                // configured target whose effects cannot run in verification.
-                if alias == tool::SCHEMA_DUMP {
-                    continue;
-                }
-                bail!(
-                    "configured legacy check tool '{alias}' is not a read-only check and cannot be included in the default verification profile"
-                );
-            }
-            targets.insert(target.clone());
-        }
-        return Ok(targets.into_iter().collect());
-    }
-
-    Ok(actions
+pub(super) fn legacy_default_targets(actions: &BTreeMap<TargetId, ActionSpec>) -> Vec<TargetId> {
+    actions
         .values()
         .filter(|action| {
             action.intent == ActionIntent::Check
@@ -74,7 +44,7 @@ pub(super) fn legacy_default_targets(
                     .any(|alias| alias == tool::TEST_LOCKED)
         })
         .map(|action| action.target.clone())
-        .collect())
+        .collect()
 }
 
 pub(super) fn unique_legacy_action_id(

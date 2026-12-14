@@ -10,9 +10,6 @@ fn repository_execution_records_cancelled_results_for_every_target() {
 [commands]
 first_command = "printf 'first\n'"
 second_command = "printf 'second\n'"
-
-[work]
-checks = ["jig.first", "jig.second"]
 "#,
         )
         .required_commands(["first_command", "second_command"])
@@ -72,9 +69,6 @@ fn repository_check_collects_failures_unless_fail_fast_is_explicit() {
 [commands]
 failing_command = "printf 'failed\n' >&2; exit 7"
 later_command = "printf 'later\n' > later-ran.txt"
-
-[work]
-checks = ["jig.a_fail", "jig.z_later"]
 "#,
         )
         .required_commands(["failing_command", "later_command"])

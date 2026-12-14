@@ -146,7 +146,7 @@ fn rust_cli_rejects_every_incompatible_answer_file_family() {
             "[commands]\nrepo_bootstrap_command = \"cargo fetch\"\n",
             "commands",
         ),
-        ("[work]\nrequired_gates = []\n", "work"),
+        ("[work]\n", "unknown top-level answer key `work`"),
         (
             "unexpected_shape_authority = true\n",
             "unknown top-level answer key `unexpected_shape_authority`",
