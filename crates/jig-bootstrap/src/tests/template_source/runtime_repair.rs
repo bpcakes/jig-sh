@@ -36,15 +36,8 @@ fn pinned_render_rejects_runtime_script_retirement_before_any_mutation() {
                 &staged,
                 root,
                 ApplyRenderOptions {
-                    conflict_policy: ApplyRenderConflictPolicy::Accept,
                     dry_run,
-                    allow_answers_overwrite: false,
-                    allow_contract_overwrite: false,
-                    allow_manifest_overwrite: false,
-                    backup_root: None,
-                    progress: CliProgress::new("test"),
-                    init_transaction: None,
-                    update_transaction: None,
+                    ..options::apply_render()
                 },
             )
         };

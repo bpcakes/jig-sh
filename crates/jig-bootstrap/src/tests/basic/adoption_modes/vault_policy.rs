@@ -8,16 +8,8 @@ fn forced_preview(path: PathBuf, template: &Path) -> AdoptOpts {
     }
 }
 
-#[test]
-fn adopt_rejects_malformed_existing_vault_policy() {
-    let _guard = lock_env();
-    let temp = tempdir().unwrap();
-    let template = materialize_template_worktree();
-    let repo = temp.path().join("repo");
-    fs::create_dir_all(&repo).unwrap();
-    fs::write(
-        repo.join(".jig.toml"),
-        r#"repo_name = "repo"
+fn write_existing_config(repo: &Path, vault: &str) {
+    const LEGACY_CONFIG: &str = r#"repo_name = "repo"
 default_branch = "main"
 ci_github_runner = "ubuntu-latest"
 jig_version = "0.1.0"
@@ -31,14 +23,26 @@ rust_test_command = "cargo test --workspace"
 rust_test_locked_command = "cargo test --workspace --locked"
 web_package_manager = "bun"
 frontend_apps = []
+"#;
+    fs::write(repo.join(".jig.toml"), format!("{LEGACY_CONFIG}{vault}")).unwrap();
+}
 
+#[test]
+fn adopt_rejects_malformed_existing_vault_policy() {
+    let _guard = lock_env();
+    let temp = tempdir().unwrap();
+    let template = materialize_template_worktree();
+    let repo = temp.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    write_existing_config(
+        &repo,
+        r#"
 [vault]
 scope = "repo"
 scope_id = "scope_1"
 allow_global = "false"
 "#,
-    )
-    .unwrap();
+    );
 
     let error = run_adopt(forced_preview(repo.clone(), template.path()))
         .unwrap_err()
@@ -47,28 +51,7 @@ allow_global = "false"
     assert!(error.contains("[vault].allow_global"));
     assert!(error.contains("must be a boolean"));
 
-    fs::write(
-        repo.join(".jig.toml"),
-        r#"repo_name = "repo"
-default_branch = "main"
-ci_github_runner = "ubuntu-latest"
-jig_version = "0.1.0"
-template_source_url = "https://github.com/bpcakes/jig-sh.git"
-sqlx_enabled = false
-schema_dump_enabled = false
-bootstrap_command = "cargo fetch"
-rust_fmt_check_command = "cargo fmt --all -- --check"
-rust_clippy_command = "cargo clippy --workspace --all-targets --locked -- -D warnings"
-rust_test_command = "cargo test --workspace"
-rust_test_locked_command = "cargo test --workspace --locked"
-web_package_manager = "bun"
-frontend_apps = []
-
-[vault]
-scope = 123
-"#,
-    )
-    .unwrap();
+    write_existing_config(&repo, "\n[vault]\nscope = 123\n");
 
     let error = run_adopt(forced_preview(repo.clone(), template.path()))
         .unwrap_err()
@@ -77,30 +60,15 @@ scope = 123
     assert!(error.contains("[vault].scope"));
     assert!(error.contains("must be a string"));
 
-    fs::write(
-        repo.join(".jig.toml"),
-        r#"repo_name = "repo"
-default_branch = "main"
-ci_github_runner = "ubuntu-latest"
-jig_version = "0.1.0"
-template_source_url = "https://github.com/bpcakes/jig-sh.git"
-sqlx_enabled = false
-schema_dump_enabled = false
-bootstrap_command = "cargo fetch"
-rust_fmt_check_command = "cargo fmt --all -- --check"
-rust_clippy_command = "cargo clippy --workspace --all-targets --locked -- -D warnings"
-rust_test_command = "cargo test --workspace"
-rust_test_locked_command = "cargo test --workspace --locked"
-web_package_manager = "bun"
-frontend_apps = []
-
+    write_existing_config(
+        &repo,
+        r#"
 [vault]
 scope = "repo"
 scope_id = "scope_1"
 unexpected = true
 "#,
-    )
-    .unwrap();
+    );
 
     let error = run_adopt(forced_preview(repo, template.path()))
         .unwrap_err()
@@ -132,25 +100,7 @@ fn adopt_reports_legacy_vault_scope_migration_note() {
     let template = materialize_template_worktree();
     let repo = temp.path().join("repo");
     fs::create_dir_all(&repo).unwrap();
-    fs::write(
-        repo.join(".jig.toml"),
-        r#"repo_name = "repo"
-default_branch = "main"
-ci_github_runner = "ubuntu-latest"
-jig_version = "0.1.0"
-template_source_url = "https://github.com/bpcakes/jig-sh.git"
-sqlx_enabled = false
-schema_dump_enabled = false
-bootstrap_command = "cargo fetch"
-rust_fmt_check_command = "cargo fmt --all -- --check"
-rust_clippy_command = "cargo clippy --workspace --all-targets --locked -- -D warnings"
-rust_test_command = "cargo test --workspace"
-rust_test_locked_command = "cargo test --workspace --locked"
-web_package_manager = "bun"
-frontend_apps = []
-"#,
-    )
-    .unwrap();
+    write_existing_config(&repo, "");
 
     let output = run_adopt(forced_preview(repo, template.path())).unwrap();
 
@@ -168,28 +118,13 @@ fn adopt_rejects_existing_repo_vault_scope_without_scope_id() {
     let template = materialize_template_worktree();
     let repo = temp.path().join("repo");
     fs::create_dir_all(&repo).unwrap();
-    fs::write(
-        repo.join(".jig.toml"),
-        r#"repo_name = "repo"
-default_branch = "main"
-ci_github_runner = "ubuntu-latest"
-jig_version = "0.1.0"
-template_source_url = "https://github.com/bpcakes/jig-sh.git"
-sqlx_enabled = false
-schema_dump_enabled = false
-bootstrap_command = "cargo fetch"
-rust_fmt_check_command = "cargo fmt --all -- --check"
-rust_clippy_command = "cargo clippy --workspace --all-targets --locked -- -D warnings"
-rust_test_command = "cargo test --workspace"
-rust_test_locked_command = "cargo test --workspace --locked"
-web_package_manager = "bun"
-frontend_apps = []
-
+    write_existing_config(
+        &repo,
+        r#"
 [vault]
 scope = "repo"
 "#,
-    )
-    .unwrap();
+    );
 
     let error = run_adopt(forced_preview(repo, template.path()))
         .unwrap_err()

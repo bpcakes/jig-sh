@@ -3,6 +3,9 @@
 
 use std::path::{Path, PathBuf};
 
+use jig_execution::progress::CliProgress;
+
+use crate::sync::{ApplyRenderConflictPolicy, ApplyRenderOptions};
 use crate::{AdoptOpts, AnswerOpts, FrontendApp, InitOpts, ScaffoldOpts, UpdateOpts};
 
 pub(super) fn answers_without_sqlx(repo_name: &str) -> AnswerOpts {
@@ -96,5 +99,19 @@ pub(super) fn forced_update(path: PathBuf) -> UpdateOpts {
     UpdateOpts {
         force: true,
         ..update(path)
+    }
+}
+
+pub(super) fn apply_render<'a, 'lock>() -> ApplyRenderOptions<'a, 'lock> {
+    ApplyRenderOptions {
+        conflict_policy: ApplyRenderConflictPolicy::Accept,
+        dry_run: false,
+        allow_answers_overwrite: false,
+        allow_contract_overwrite: false,
+        allow_manifest_overwrite: false,
+        backup_root: None,
+        progress: CliProgress::new("test"),
+        init_transaction: None,
+        update_transaction: None,
     }
 }
