@@ -42,31 +42,7 @@ fn generated_root_receipt_attests_workspace_member_node_modules_and_launcher_byt
     let temp = tempdir().unwrap();
     let template = materialize_template_worktree();
     let repo = temp.path().join("member-node-modules-receipt");
-    run_init(InitOpts {
-        path: repo.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("member-node-modules-receipt".into()),
-            sqlx_enabled: Some(false),
-            web_package_manager: Some("npm".into()),
-            frontend_apps: vec![FrontendApp {
-                name: "web".into(),
-                dir: "apps/web".into(),
-                coverage_threshold: 80,
-                kind: "vite".into(),
-                role: "spa".into(),
-            }],
-            ..AnswerOpts::default()
-        },
-    })
-    .unwrap();
+    init_web_fixture(&repo, template.path(), "member-node-modules-receipt", "npm");
 
     fs::create_dir_all(repo.join("apps/web")).unwrap();
     fs::write(
@@ -238,31 +214,12 @@ fn generated_web_dependency_receipts_accept_only_genuinely_dependency_free_insta
         ("bun", "bun.lock", true),
     ] {
         let repo = temp.path().join(format!("empty-{package_manager}"));
-        run_init(InitOpts {
-            path: repo.clone(),
-            scaffold: ScaffoldOpts::default(),
-            template: Some(template.path().display().to_string()),
-            template_mode: None,
-            vcs_ref: None,
-            force: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
-            answers: AnswerOpts {
-                repo_name: Some(format!("empty-{package_manager}")),
-                sqlx_enabled: Some(false),
-                web_package_manager: Some(package_manager.into()),
-                frontend_apps: vec![FrontendApp {
-                    name: "web".into(),
-                    dir: "apps/web".into(),
-                    coverage_threshold: 80,
-                    kind: "vite".into(),
-                    role: "spa".into(),
-                }],
-                ..AnswerOpts::default()
-            },
-        })
-        .unwrap();
+        init_web_fixture(
+            &repo,
+            template.path(),
+            format!("empty-{package_manager}"),
+            package_manager,
+        );
 
         fs::create_dir_all(repo.join("apps/web")).unwrap();
         fs::write(

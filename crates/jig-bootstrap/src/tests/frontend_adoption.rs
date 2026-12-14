@@ -1,5 +1,108 @@
 use super::*;
 
+fn vite_spa(name: &str, dir: &str) -> FrontendApp {
+    FrontendApp {
+        name: name.into(),
+        dir: dir.into(),
+        coverage_threshold: 80,
+        kind: "vite".into(),
+        role: "spa".into(),
+    }
+}
+
+fn init_with_web_answers(repo: &Path, template: &Path, answers: AnswerOpts) -> Result<InitReport> {
+    run_init(InitOpts {
+        path: repo.to_path_buf(),
+        scaffold: ScaffoldOpts::default(),
+        template: Some(template.display().to_string()),
+        template_mode: None,
+        vcs_ref: None,
+        force: false,
+        // File fixtures exercise supplied answers without any CLI defaults.
+        defaults: answers.answers_file.is_none(),
+        no_input: true,
+        no_vault: true,
+        answers,
+    })
+}
+
+#[track_caller]
+fn init_web_fixture(
+    repo: &Path,
+    template: &Path,
+    repo_name: impl Into<String>,
+    package_manager: &str,
+) {
+    init_with_web_answers(
+        repo,
+        template,
+        AnswerOpts {
+            repo_name: Some(repo_name.into()),
+            sqlx_enabled: Some(false),
+            web_package_manager: Some(package_manager.into()),
+            frontend_apps: vec![vite_spa("web", "apps/web")],
+            ..AnswerOpts::default()
+        },
+    )
+    .unwrap();
+}
+
+#[cfg(unix)]
+struct GeneratedWebCheckScripts {
+    files: [GeneratedScript; 2],
+}
+
+#[cfg(unix)]
+struct GeneratedScript {
+    name: &'static str,
+    contents: Vec<u8>,
+    mode: u32,
+}
+
+#[cfg(unix)]
+fn generated_web_check_scripts(package_manager: &str) -> GeneratedWebCheckScripts {
+    use std::os::unix::fs::PermissionsExt;
+
+    // Nextest isolates tests by process. Render just the requested manager.
+    let fixture_root = tempdir().unwrap();
+    let template = materialize_template_worktree();
+    let repo = fixture_root
+        .path()
+        .join(format!("generated-web-check-{package_manager}"));
+    init_web_fixture(
+        &repo,
+        template.path(),
+        format!("generated-{package_manager}-fixture"),
+        package_manager,
+    );
+
+    GeneratedWebCheckScripts {
+        files: ["check-webapps.sh", "web-node.cjs"].map(|name| {
+            let path = repo.join("scripts").join(name);
+            GeneratedScript {
+                name,
+                contents: fs::read(&path).unwrap(),
+                mode: fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            }
+        }),
+    }
+}
+
+#[cfg(unix)]
+impl GeneratedWebCheckScripts {
+    fn install(&self, repo: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+
+        let scripts = repo.join("scripts");
+        fs::create_dir_all(&scripts).unwrap();
+        for file in &self.files {
+            let path = scripts.join(file.name);
+            fs::write(&path, &file.contents).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(file.mode)).unwrap();
+        }
+    }
+}
+
 fn assert_text_contains_all(contents: &str, expected: &[&str]) {
     for value in expected {
         assert!(contents.contains(value), "missing expected text: {value}");
@@ -124,6 +227,8 @@ mod dependency_receipts;
 mod dependency_state;
 #[cfg(unix)]
 mod install_locking;
+#[cfg(unix)]
+mod node_fixture;
 #[cfg(unix)]
 mod pnpm;
 mod workflows;

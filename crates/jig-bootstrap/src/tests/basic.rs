@@ -52,14 +52,6 @@ fn regular_file_tree_snapshot(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 }
 
 #[cfg(unix)]
-fn write_executable_test_script(path: &Path, body: &str) {
-    use std::os::unix::fs::PermissionsExt;
-
-    fs::write(path, body).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
-}
-
-#[cfg(unix)]
 fn rollback_test_init_opts(path: PathBuf, force: bool) -> InitOpts {
     InitOpts {
         path,

@@ -92,8 +92,9 @@ fn astro_coverage_exemption_is_explicit_and_only_at_zero_threshold() {
 #[cfg(unix)]
 #[test]
 fn rendered_checker_passes_the_configured_astro_coverage_policy() {
-    use crate::tests::{materialize_template_worktree, run_init};
-    use crate::{AnswerOpts, FrontendApp, InitOpts, ScaffoldOpts};
+    use super::init_with_web_answers;
+    use crate::tests::materialize_template_worktree;
+    use crate::{AnswerOpts, FrontendApp};
 
     let temp = tempfile::tempdir().unwrap();
     let template = materialize_template_worktree();
@@ -103,17 +104,10 @@ fn rendered_checker_passes_the_configured_astro_coverage_policy() {
         ("tested-site", "astro", 80, false),
         ("web", "spa", 0, false),
     ];
-    run_init(InitOpts {
-        path: repo.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
+    init_with_web_answers(
+        &repo,
+        template.path(),
+        AnswerOpts {
             repo_name: Some("ExampleProject".into()),
             sqlx_enabled: Some(false),
             web_package_manager: Some("npm".into()),
@@ -129,7 +123,7 @@ fn rendered_checker_passes_the_configured_astro_coverage_policy() {
                 .collect(),
             ..AnswerOpts::default()
         },
-    })
+    )
     .unwrap();
     let run_checker = |args: &[&str]| {
         Command::new("bash")

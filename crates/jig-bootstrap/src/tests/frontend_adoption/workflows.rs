@@ -6,27 +6,14 @@ fn generated_frontend_inputs_never_mask_nested_owned_scopes() {
     let temp = tempdir().unwrap();
     let template = materialize_template_worktree();
     let repo = temp.path().join("nested-frontend-scopes");
-    run_init(InitOpts {
-        path: repo.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
+    init_with_web_answers(
+        &repo,
+        template.path(),
+        AnswerOpts {
             repo_name: Some("nested-frontend-scopes".into()),
             sqlx_enabled: Some(false),
             frontend_apps: vec![
-                FrontendApp {
-                    name: "suite".into(),
-                    dir: "apps/suite".into(),
-                    coverage_threshold: 80,
-                    kind: "vite".into(),
-                    role: "spa".into(),
-                },
+                vite_spa("suite", "apps/suite"),
                 FrontendApp {
                     name: "admin".into(),
                     dir: "apps/suite/admin".into(),
@@ -34,18 +21,12 @@ fn generated_frontend_inputs_never_mask_nested_owned_scopes() {
                     kind: "vite".into(),
                     role: "admin".into(),
                 },
-                FrontendApp {
-                    name: "other".into(),
-                    dir: "apps/other".into(),
-                    coverage_threshold: 80,
-                    kind: "vite".into(),
-                    role: "spa".into(),
-                },
+                vite_spa("other", "apps/other"),
             ],
             frontend_workspace_roots: vec!["apps/suite/shared".into()],
             ..AnswerOpts::default()
         },
-    })
+    )
     .unwrap();
 
     let config: toml::Value =
@@ -95,45 +76,25 @@ fn generated_frontend_inputs_never_mask_nested_owned_scopes() {
 #[test]
 fn generated_npm_run_script_selects_exact_app_without_installing() {
     use std::ffi::OsString;
-    use std::os::unix::fs::PermissionsExt;
 
     let _guard = lock_env();
     let temp = tempdir().unwrap();
     let template = materialize_template_worktree();
     let repo = temp.path().join("npm-run-script");
-    run_init(InitOpts {
-        path: repo.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
+    init_with_web_answers(
+        &repo,
+        template.path(),
+        AnswerOpts {
             repo_name: Some("npm-run-script".into()),
             sqlx_enabled: Some(false),
             web_package_manager: Some("npm".into()),
             frontend_apps: vec![
-                FrontendApp {
-                    name: "web".into(),
-                    dir: "apps/web".into(),
-                    coverage_threshold: 80,
-                    kind: "vite".into(),
-                    role: "spa".into(),
-                },
-                FrontendApp {
-                    name: "standalone".into(),
-                    dir: "standalone".into(),
-                    coverage_threshold: 80,
-                    kind: "vite".into(),
-                    role: "spa".into(),
-                },
+                vite_spa("web", "apps/web"),
+                vite_spa("standalone", "standalone"),
             ],
             ..AnswerOpts::default()
         },
-    })
+    )
     .unwrap();
 
     let jig_config = fs::read_to_string(repo.join(".jig.toml")).unwrap();
@@ -185,7 +146,7 @@ fn generated_npm_run_script_selects_exact_app_without_installing() {
     let fake_bin = repo.join("fake-bin");
     fs::create_dir_all(&fake_bin).unwrap();
     let fake_npm = fake_bin.join("npm");
-    fs::write(
+    write_executable_test_script(
         &fake_npm,
         r#"#!/bin/sh
 set -eu
@@ -202,9 +163,7 @@ count=0
 [ ! -f "$RUN_COUNT" ] || count="$(cat "$RUN_COUNT")"
 printf '%s\n' "$((count + 1))" > "$RUN_COUNT"
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&fake_npm, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let run_count = repo.join("run-count");
     let unexpected_install = repo.join("unexpected-install");
@@ -386,17 +345,10 @@ fn generated_project_workflows_serialize_dynamic_yaml_scalars_and_shell_branch_v
     let default_branch = "release#candidate";
     let runner = "self-hosted # primary";
 
-    run_init(InitOpts {
-        path: repo.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
+    init_with_web_answers(
+        &repo,
+        template.path(),
+        AnswerOpts {
             repo_name: Some("yaml-scalars".into()),
             default_branch: Some(default_branch.into()),
             ci_github_runner: Some(runner.into()),
@@ -410,7 +362,7 @@ fn generated_project_workflows_serialize_dynamic_yaml_scalars_and_shell_branch_v
             }],
             ..AnswerOpts::default()
         },
-    })
+    )
     .unwrap();
 
     for workflow in [
@@ -456,30 +408,17 @@ fn generated_node_version_query_rejects_every_present_invalid_authority() {
     let temp = tempdir().unwrap();
     let template = materialize_template_worktree();
     let repo = temp.path().join("node-version-authority");
-    run_init(InitOpts {
-        path: repo.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
+    init_with_web_answers(
+        &repo,
+        template.path(),
+        AnswerOpts {
             repo_name: Some("node-version-authority".into()),
             sqlx_enabled: Some(false),
             web_package_manager: Some("npm".into()),
-            frontend_apps: vec![FrontendApp {
-                name: "web".into(),
-                dir: "web".into(),
-                coverage_threshold: 80,
-                kind: "vite".into(),
-                role: "spa".into(),
-            }],
+            frontend_apps: vec![vite_spa("web", "web")],
             ..AnswerOpts::default()
         },
-    })
+    )
     .unwrap();
     fs::create_dir(repo.join("web")).unwrap();
     fs::write(

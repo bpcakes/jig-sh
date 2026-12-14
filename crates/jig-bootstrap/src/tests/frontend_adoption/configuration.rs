@@ -6,152 +6,53 @@ fn init_rejects_unsafe_frontend_app_values() {
     let temp = tempdir().unwrap();
     let template = materialize_template_worktree();
 
-    let bad_name = run_init(InitOpts {
-        path: temp.path().join("bad-name"),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            frontend_apps: vec![FrontendApp {
-                name: "web;rm".into(),
-                dir: "apps/web".into(),
-                coverage_threshold: 80,
-                kind: "vite".into(),
-                role: "spa".into(),
-            }],
-            ..AnswerOpts::default()
-        },
-    })
-    .unwrap_err()
-    .to_string();
-    assert!(bad_name.contains("Invalid frontend app name"));
-
-    let bad_dir = run_init(InitOpts {
-        path: temp.path().join("bad-dir"),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            frontend_apps: vec![FrontendApp {
-                name: "web".into(),
-                dir: "../web".into(),
-                coverage_threshold: 80,
-                kind: "vite".into(),
-                role: "spa".into(),
-            }],
-            ..AnswerOpts::default()
-        },
-    })
-    .unwrap_err()
-    .to_string();
-    assert!(bad_dir.contains("must not contain '..'"));
-
-    let absolute_dir = run_init(InitOpts {
-        path: temp.path().join("absolute-dir"),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            frontend_apps: vec![FrontendApp {
-                name: "web".into(),
-                dir: "/tmp/web".into(),
-                coverage_threshold: 80,
-                kind: "vite".into(),
-                role: "spa".into(),
-            }],
-            ..AnswerOpts::default()
-        },
-    })
-    .unwrap_err()
-    .to_string();
-    assert!(
-        absolute_dir.contains("portable repository-relative"),
-        "unexpected absolute frontend dir error: {absolute_dir}"
-    );
-
-    let unsupported_dir = run_init(InitOpts {
-        path: temp.path().join("unsupported-dir"),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            frontend_apps: vec![FrontendApp {
-                name: "web".into(),
-                dir: "apps/web:dev".into(),
-                coverage_threshold: 80,
-                kind: "vite".into(),
-                role: "spa".into(),
-            }],
-            ..AnswerOpts::default()
-        },
-    })
-    .unwrap_err()
-    .to_string();
-    assert!(unsupported_dir.contains("contains unsupported characters"));
-
-    let env_prefix_collision = run_init(InitOpts {
-        path: temp.path().join("env-prefix-collision"),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            frontend_apps: vec![
-                FrontendApp {
-                    name: "web-app".into(),
-                    dir: "apps/web-app".into(),
-                    coverage_threshold: 80,
-                    kind: "vite".into(),
-                    role: "spa".into(),
-                },
-                FrontendApp {
-                    name: "web_app".into(),
-                    dir: "apps/web_app".into(),
-                    coverage_threshold: 80,
-                    kind: "vite".into(),
-                    role: "spa".into(),
-                },
+    for (case, apps, expected) in [
+        (
+            "bad-name",
+            vec![vite_spa("web;rm", "apps/web")],
+            "Invalid frontend app name",
+        ),
+        (
+            "bad-dir",
+            vec![vite_spa("web", "../web")],
+            "must not contain '..'",
+        ),
+        (
+            "absolute-dir",
+            vec![vite_spa("web", "/tmp/web")],
+            "portable repository-relative",
+        ),
+        (
+            "unsupported-dir",
+            vec![vite_spa("web", "apps/web:dev")],
+            "contains unsupported characters",
+        ),
+        (
+            "env-prefix-collision",
+            vec![
+                vite_spa("web-app", "apps/web-app"),
+                vite_spa("web_app", "apps/web_app"),
             ],
-            ..AnswerOpts::default()
-        },
-    })
-    .unwrap_err()
-    .to_string();
-    assert!(env_prefix_collision.contains("share derived dev environment prefix JIG_DEV_WEB_APP"));
+            "share derived dev environment prefix JIG_DEV_WEB_APP",
+        ),
+    ] {
+        let error = init_with_web_answers(
+            &temp.path().join(case),
+            template.path(),
+            AnswerOpts {
+                repo_name: Some("demo".into()),
+                sqlx_enabled: Some(false),
+                frontend_apps: apps,
+                ..AnswerOpts::default()
+            },
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            error.contains(expected),
+            "{case}: expected {expected:?}, got {error}"
+        );
+    }
 }
 
 #[test]
@@ -161,26 +62,13 @@ fn init_normalizes_harmless_frontend_and_dev_dir_spellings_before_validation() {
     let template = materialize_template_worktree();
     let destination = temp.path().join("normalized-dirs");
 
-    run_init(InitOpts {
-        path: destination.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
+    init_with_web_answers(
+        &destination,
+        template.path(),
+        AnswerOpts {
             repo_name: Some("demo".into()),
             sqlx_enabled: Some(false),
-            frontend_apps: vec![FrontendApp {
-                name: "web".into(),
-                dir: "./apps//web/./".into(),
-                coverage_threshold: 80,
-                kind: "vite".into(),
-                role: "spa".into(),
-            }],
+            frontend_apps: vec![vite_spa("web", "./apps//web/./")],
             dev_apps: vec![DevApp {
                 name: "web".into(),
                 dir: Some("apps/web".into()),
@@ -193,7 +81,7 @@ fn init_normalizes_harmless_frontend_and_dev_dir_spellings_before_validation() {
             }],
             ..AnswerOpts::default()
         },
-    })
+    )
     .unwrap();
 
     let answers = fs::read_to_string(destination.join(".jig.toml")).unwrap();
@@ -232,21 +120,14 @@ argv = ["npm", "run", "dev"]
     )
     .unwrap();
 
-    let error = run_init(InitOpts {
-        path: temp.path().join("repo"),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: false,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
+    let error = init_with_web_answers(
+        &temp.path().join("repo"),
+        template.path(),
+        AnswerOpts {
             answers_file: Some(answers_file),
             ..AnswerOpts::default()
         },
-    })
+    )
     .unwrap_err()
     .to_string();
 
@@ -279,21 +160,14 @@ argv = ["npm", "run", "dev"]
     )
     .unwrap();
 
-    let error = run_init(InitOpts {
-        path: temp.path().join("repo"),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: false,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
+    let error = init_with_web_answers(
+        &temp.path().join("repo"),
+        template.path(),
+        AnswerOpts {
             answers_file: Some(answers_file),
             ..AnswerOpts::default()
         },
-    })
+    )
     .unwrap_err()
     .to_string();
 
@@ -350,21 +224,14 @@ argv = ["npm", "run", "dev"]
     .unwrap();
     let repo = temp.path().join("repo");
 
-    run_init(InitOpts {
-        path: repo.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: false,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
+    init_with_web_answers(
+        &repo,
+        template.path(),
+        AnswerOpts {
             answers_file: Some(answers_file),
             ..AnswerOpts::default()
         },
-    })
+    )
     .unwrap();
 
     let rendered = fs::read_to_string(repo.join(".jig.toml")).unwrap();
@@ -406,21 +273,14 @@ command = "cargo run -p demo-api"
     .unwrap();
     let repo = temp.path().join("repo");
 
-    let output = run_init(InitOpts {
-        path: repo.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: false,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
+    let output = init_with_web_answers(
+        &repo,
+        template.path(),
+        AnswerOpts {
             answers_file: Some(answers_file),
             ..AnswerOpts::default()
         },
-    })
+    )
     .unwrap();
 
     let rendered = fs::read_to_string(repo.join(".jig.toml")).unwrap();
@@ -460,23 +320,16 @@ fn init_reports_and_preserves_legacy_dev_command_answer() {
     let template = materialize_template_worktree();
 
     let repo = temp.path().join("repo");
-    let output = run_init(InitOpts {
-        path: repo.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
+    let output = init_with_web_answers(
+        &repo,
+        template.path(),
+        AnswerOpts {
             repo_name: Some("demo".into()),
             sqlx_enabled: Some(false),
             dev_command: Some("npm run dev".into()),
             ..AnswerOpts::default()
         },
-    })
+    )
     .unwrap();
 
     assert!(output["notes"].as_array().unwrap().iter().any(|note| {
@@ -696,13 +549,7 @@ fn adopt_accepts_npm_frontend_app_and_renders_current_web_and_dev_config() {
             backend_language: Some(BackendLanguage::Rust),
             sqlx_enabled: Some(false),
             web_package_manager: Some("npm".into()),
-            frontend_apps: vec![FrontendApp {
-                name: "web".into(),
-                dir: "apps/web".into(),
-                coverage_threshold: 80,
-                kind: "vite".into(),
-                role: "spa".into(),
-            }],
+            frontend_apps: vec![vite_spa("web", "apps/web")],
             ..AnswerOpts::default()
         },
     })

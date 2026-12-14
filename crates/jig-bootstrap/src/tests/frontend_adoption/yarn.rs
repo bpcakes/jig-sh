@@ -7,38 +7,13 @@ use root_authority::*;
 #[test]
 fn generated_web_checks_keep_app_local_yarn_lock_authoritative() {
     use std::ffi::OsString;
-    use std::os::unix::fs::PermissionsExt;
 
     let _guard = lock_env();
     let temp = tempdir().unwrap();
     let template = materialize_template_worktree();
     let repo = temp.path().join("app-local-yarn");
 
-    run_init(InitOpts {
-        path: repo.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("app-local-yarn".into()),
-            sqlx_enabled: Some(false),
-            web_package_manager: Some("yarn".into()),
-            frontend_apps: vec![FrontendApp {
-                name: "web".into(),
-                dir: "apps/web".into(),
-                coverage_threshold: 80,
-                kind: "vite".into(),
-                role: "spa".into(),
-            }],
-            ..AnswerOpts::default()
-        },
-    })
-    .unwrap();
+    init_web_fixture(&repo, template.path(), "app-local-yarn", "yarn");
 
     fs::create_dir_all(repo.join("apps/web")).unwrap();
     fs::write(
@@ -66,108 +41,18 @@ fn generated_web_checks_keep_app_local_yarn_lock_authoritative() {
     let fake_bin = repo.join("fake-bin");
     fs::create_dir_all(&fake_bin).unwrap();
     let fake_node = fake_bin.join("node");
-    fs::write(
+    node_fixture::write(
         &fake_node,
-        r#"#!/bin/sh
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-process-probe" ]; then
-  if kill -0 "$3" 2>/dev/null; then printf '%s\n' live; else printf '%s\n' stale; fi
-  exit 0
-fi
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-yarn-lockfile-kind" ]; then
-  lockfile="${3:-}"
-  [ -n "$lockfile" ] && [ -f "$lockfile" ] && [ ! -L "$lockfile" ] || exit 1
-  if tr -d '\r' < "$lockfile" | grep -Eq '^# yarn lockfile v1$'; then
-    printf '%s\n' classic
-  else
-    printf '%s\n' berry
-  fi
-  exit 0
-fi
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-yarn-authority-preflight" ]; then
-  exit 0
-fi
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-yarn-classic-config" ]; then
-  printf '%s\n' 'classic:dGVzdA=='
-  exit 0
-fi
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-yarn-classic-pnp-proof" ]; then
-  [ -s "$4" ] || exit 1
-  cksum "$4" | awk '{print $1}'
-  exit 0
-fi
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-workspace-metadata" ]; then
-  [ "${3:-}" != "contains" ]
-  exit $?
-fi
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-yarn-classic-manifest" ]; then
-  manifest="$3"
-  if tr '\n' ' ' < "$manifest" | grep -Eq '"installConfig"[[:space:]]*:[[:space:]]*\{[^}]*"pnp"[[:space:]]*:[[:space:]]*true'; then
-    printf '%s\n' true
-    exit 0
-  fi
-  exit 1
-fi
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-yarn-berry-config" ]; then
-  linker=pnp
-  if [ -f .yarnrc.yml ] && grep -Eq '^[[:space:]]*nodeLinker[[:space:]]*:[[:space:]]*(node-modules|pnpm)' .yarnrc.yml; then
-    linker=node-modules
-  fi
-  config="{\"nodeLinker\":\"$linker\",\"cacheFolder\":\"$(pwd)/.yarn/cache\",\"installStatePath\":\"$(pwd)/.yarn/install-state.gz\",\"pnpUnpluggedFolder\":\"$(pwd)/.yarn/unplugged\",\"pnpEnableInlining\":false,\"pnpEnableEsmLoader\":false}"
-  printf '%s' "$config" | base64 | tr -d '\n'
-  printf '\n'
-  exit 0
-fi
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-yarn-config-value" ]; then
-  config="$(printf '%s' "$3" | base64 --decode 2>/dev/null || printf '%s' "$3" | base64 -D)"
-  case "$4" in
-    nodeLinker) printf '%s\n' "$config" | sed -n 's/.*"nodeLinker":"\([^"]*\)".*/\1/p' ;;
-    *) exit 1 ;;
-  esac
-  exit 0
-fi
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-yarn-pnp-proof" ]; then
-  scope="$3"
-  for required in "$4" "$scope/.pnp.data.json" "$scope/.yarn/install-state.gz" "$scope/.yarn/cache/dependency.zip"; do
-    [ -s "$required" ] && [ ! -L "$required" ] || exit 1
-    cksum "$required"
-  done | cksum | awk '{print $1}'
-  exit 0
-fi
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-node-modules-proof" ]; then
-  root="$3/node_modules"
-  entries="$(find "$root" -mindepth 1 \( -type f -o -type l \) ! -name '.jig-web-dependencies-v3' ! -name '.jig-web-dependencies-v3.tmp.*' ! -path "$root/.cache/*" ! -path "$root/.vite/*" ! -path "$root/.tmp/*" ! -name '.DS_Store' -print | LC_ALL=C sort)"
-  [ -n "$entries" ] || exit 1
-  printf '%s\n' "$entries" | while IFS= read -r entry; do
-    relative="${entry#"$root"/}"
-    if [ -L "$entry" ]; then
-      printf 'link %s %s\n' "$relative" "$(readlink "$entry")"
-    else
-      printf 'file %s %s\n' "$relative" "$(wc -c < "$entry" | tr -d ' ')"
-      [ "${entry##*/}" != "package.json" ] || cksum "$entry"
-    fi
-  done | cksum | awk '{print $1}'
-  exit 0
-fi
-if [ "${1:-}" = "-" ]; then
-  shift
-  for file in "$@"; do
-    if [ -f "$file" ]; then cksum "$file"; fi
-    if [ -d "$file" ]; then
-      find "$file" -type f -print | LC_ALL=C sort | while IFS= read -r nested; do
-        printf '%s\n' "$nested"
-        cksum "$nested"
-      done
-    fi
-  done | cksum | awk '{print $1}'
-fi
-exit 0
-"#,
-    )
-    .unwrap();
-    fs::set_permissions(&fake_node, fs::Permissions::from_mode(0o755)).unwrap();
+        &[
+            node_fixture::PROCESS_PROBE,
+            node_fixture::YARN_LOCKFILE,
+            node_fixture::STANDALONE_WORKSPACE,
+            node_fixture::YARN_INSTALL,
+        ],
+    );
 
     let fake_yarn = fake_bin.join("yarn");
-    fs::write(
+    write_executable_test_script(
         &fake_yarn,
         r#"#!/bin/sh
 set -eu
@@ -206,9 +91,7 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&fake_yarn, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let install_count = repo.join("install-count");
     let install_cwd = repo.join("install-cwd");
@@ -318,7 +201,6 @@ esac
 #[test]
 fn generated_root_yarn_receipt_tracks_nested_app_authority_and_runtime_assets() {
     use std::ffi::OsString;
-    use std::os::unix::fs::PermissionsExt;
 
     let _guard = lock_env();
     let temp = tempdir().unwrap();
@@ -326,17 +208,10 @@ fn generated_root_yarn_receipt_tracks_nested_app_authority_and_runtime_assets() 
     let repo = temp.path().join("root-yarn-nested-authority");
     let app_dir = "apps/group/web";
 
-    run_init(InitOpts {
-        path: repo.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
+    init_with_web_answers(
+        &repo,
+        template.path(),
+        AnswerOpts {
             repo_name: Some("root-yarn-nested-authority".into()),
             sqlx_enabled: Some(false),
             web_package_manager: Some("yarn".into()),
@@ -349,7 +224,7 @@ fn generated_root_yarn_receipt_tracks_nested_app_authority_and_runtime_assets() 
             }],
             ..AnswerOpts::default()
         },
-    })
+    )
     .unwrap();
 
     fs::create_dir_all(repo.join(app_dir)).unwrap();
@@ -374,7 +249,7 @@ fn generated_root_yarn_receipt_tracks_nested_app_authority_and_runtime_assets() 
     let fake_bin = repo.join("fake-bin");
     fs::create_dir_all(&fake_bin).unwrap();
     let fake_yarn = fake_bin.join("yarn");
-    fs::write(
+    write_executable_test_script(
         &fake_yarn,
         r#"#!/bin/sh
 set -eu
@@ -415,9 +290,7 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&fake_yarn, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let install_count = repo.join("install-count");
     let yarn_execution_marker = repo.join("unexpected-yarn-execution");
@@ -446,37 +319,12 @@ esac
 #[test]
 fn generated_web_checks_preserve_and_override_inherited_yarn_berry_linker() {
     use std::ffi::OsString;
-    use std::os::unix::fs::PermissionsExt;
 
     let _guard = lock_env();
     let temp = tempdir().unwrap();
     let template = materialize_template_worktree();
     let repo = temp.path().join("yarn-linker-inheritance");
-    run_init(InitOpts {
-        path: repo.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("yarn-linker-inheritance".into()),
-            sqlx_enabled: Some(false),
-            web_package_manager: Some("yarn".into()),
-            frontend_apps: vec![FrontendApp {
-                name: "web".into(),
-                dir: "apps/web".into(),
-                coverage_threshold: 80,
-                kind: "vite".into(),
-                role: "spa".into(),
-            }],
-            ..AnswerOpts::default()
-        },
-    })
-    .unwrap();
+    init_web_fixture(&repo, template.path(), "yarn-linker-inheritance", "yarn");
 
     fs::create_dir_all(repo.join("apps/web")).unwrap();
     fs::write(
@@ -504,9 +352,9 @@ fn generated_web_checks_preserve_and_override_inherited_yarn_berry_linker() {
     let fake_bin = repo.join("fake-bin");
     fs::create_dir_all(&fake_bin).unwrap();
     let fake_yarn = fake_bin.join("yarn");
-    fs::write(
+    write_executable_test_script(
         &fake_yarn,
-r#"#!/bin/sh
+        r#"#!/bin/sh
 set -eu
 case "${1:-}" in
   --version)
@@ -546,9 +394,7 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&fake_yarn, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let mut path = OsString::from(fake_bin.as_os_str());
     path.push(":");
     path.push(std::env::var_os("PATH").unwrap_or_default());
@@ -594,7 +440,6 @@ esac
 #[test]
 fn generated_yarn_berry_accepts_historical_inline_loader_formats() {
     use std::ffi::OsString;
-    use std::os::unix::fs::PermissionsExt;
 
     let _guard = lock_env();
     let temp = tempdir().unwrap();
@@ -602,31 +447,12 @@ fn generated_yarn_berry_accepts_historical_inline_loader_formats() {
 
     for (format, loader) in [("object", ".pnp.js"), ("json-string", ".pnp.cjs")] {
         let repo = temp.path().join(format!("yarn-berry-{format}"));
-        run_init(InitOpts {
-            path: repo.clone(),
-            scaffold: ScaffoldOpts::default(),
-            template: Some(template.path().display().to_string()),
-            template_mode: None,
-            vcs_ref: None,
-            force: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
-            answers: AnswerOpts {
-                repo_name: Some(format!("yarn-berry-{format}")),
-                sqlx_enabled: Some(false),
-                web_package_manager: Some("yarn".into()),
-                frontend_apps: vec![FrontendApp {
-                    name: "web".into(),
-                    dir: "apps/web".into(),
-                    coverage_threshold: 80,
-                    kind: "vite".into(),
-                    role: "spa".into(),
-                }],
-                ..AnswerOpts::default()
-            },
-        })
-        .unwrap();
+        init_web_fixture(
+            &repo,
+            template.path(),
+            format!("yarn-berry-{format}"),
+            "yarn",
+        );
 
         let app = repo.join("apps/web");
         fs::create_dir_all(&app).unwrap();
@@ -640,7 +466,7 @@ fn generated_yarn_berry_accepts_historical_inline_loader_formats() {
         let fake_bin = repo.join("fake-bin");
         fs::create_dir_all(&fake_bin).unwrap();
         let fake_yarn = fake_bin.join("yarn");
-        fs::write(
+        write_executable_test_script(
             &fake_yarn,
             r#"#!/bin/sh
 set -eu
@@ -690,9 +516,7 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 "#,
-        )
-        .unwrap();
-        fs::set_permissions(&fake_yarn, fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let mut path = OsString::from(fake_bin.as_os_str());
         path.push(":");
         path.push(std::env::var_os("PATH").unwrap_or_default());
@@ -767,37 +591,12 @@ esac
 #[test]
 fn generated_yarn_classic_stamps_actual_artifacts_and_proves_referenced_packages() {
     use std::ffi::OsString;
-    use std::os::unix::fs::PermissionsExt;
 
     let _guard = lock_env();
     let temp = tempdir().unwrap();
     let template = materialize_template_worktree();
     let repo = temp.path().join("yarn-classic-artifacts");
-    run_init(InitOpts {
-        path: repo.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("yarn-classic-artifacts".into()),
-            sqlx_enabled: Some(false),
-            web_package_manager: Some("yarn".into()),
-            frontend_apps: vec![FrontendApp {
-                name: "web".into(),
-                dir: "apps/web".into(),
-                coverage_threshold: 80,
-                kind: "vite".into(),
-                role: "spa".into(),
-            }],
-            ..AnswerOpts::default()
-        },
-    })
-    .unwrap();
+    init_web_fixture(&repo, template.path(), "yarn-classic-artifacts", "yarn");
 
     fs::create_dir_all(repo.join("apps/web")).unwrap();
     fs::write(repo.join("package.json"), r#"{"private":true}"#).unwrap();
@@ -823,7 +622,7 @@ fn generated_yarn_classic_stamps_actual_artifacts_and_proves_referenced_packages
     let fake_bin = repo.join("fake-bin");
     fs::create_dir_all(&fake_bin).unwrap();
     let fake_yarn = fake_bin.join("yarn");
-    fs::write(
+    write_executable_test_script(
         &fake_yarn,
         r#"#!/bin/sh
 set -eu
@@ -871,9 +670,7 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&fake_yarn, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let mut path = OsString::from(fake_bin.as_os_str());
     path.push(":");
     path.push(std::env::var_os("PATH").unwrap_or_default());
