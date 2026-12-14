@@ -2,18 +2,8 @@ use super::*;
 
 fn options(repo: &Path, template: &Path) -> AdoptOpts {
     AdoptOpts {
-        components: Default::default(),
-        path: repo.to_path_buf(),
-        template: Some(template.display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         write: false,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::adopt_from(repo.to_path_buf(), template)
     }
 }
 
@@ -114,16 +104,9 @@ fn adopt_components_write_selected_roots_and_preserve_them_on_recopy_and_readopt
     assert_eq!(resolved_components.as_array().unwrap().len(), 4);
     manifest(&repo, "crates/new", "new");
     run_update(UpdateOpts {
-        path: repo.clone(),
         template: Some(template.path().display().to_string()),
-        template_mode: None,
         recopy: true,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: false,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::update(repo.clone())
     })
     .unwrap();
     assert_eq!(saved_components(&repo), before);
@@ -303,16 +286,9 @@ fn assert_frontend_readoption_and_minimal_transition(
         config["frontend_workspace_roots"]
     );
     run_update(UpdateOpts {
-        path: repo.to_path_buf(),
         template: Some(template.display().to_string()),
-        template_mode: None,
         recopy: true,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(repo.to_path_buf())
     })
     .unwrap();
     let recopied: toml::Value = toml::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();

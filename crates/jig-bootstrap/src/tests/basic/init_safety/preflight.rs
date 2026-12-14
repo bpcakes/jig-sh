@@ -192,26 +192,17 @@ fn init_preflights_scaffold_and_agent_map_outputs_before_rendering_the_harness()
         symlink(&outside, destination.join(relative)).unwrap();
 
         let error = run_init(InitOpts {
-            path: destination.clone(),
             scaffold: ScaffoldOpts {
                 preset: Some(ScaffoldPreset::RustReact),
                 db: Some(ScaffoldDb::None),
-                frontends: Vec::new(),
-                frontend_list: Vec::new(),
-                metrics: None,
-                jobs: None,
+                ..ScaffoldOpts::default()
             },
-            template: Some(template.path().display().to_string()),
-            template_mode: None,
-            vcs_ref: None,
             force: true,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
             answers: AnswerOpts {
                 repo_name: Some("demo".into()),
                 ..AnswerOpts::default()
             },
+            ..options::init_from(destination.clone(), template.path())
         })
         .unwrap_err()
         .to_string();
@@ -232,29 +223,24 @@ fn init_rejects_portable_scaffold_output_collisions_before_any_repository_write(
     let temp = tempdir().unwrap();
     let template = materialize_template_worktree();
 
-    let app = |name: &str, dir: &str| FrontendApp {
-        name: name.into(),
-        dir: dir.into(),
-        coverage_threshold: 80,
-        kind: "vite".into(),
-        role: "spa".into(),
-    };
-
     for force in [false, true] {
         for (case_name, frontend_apps, expected_paths) in [
             (
                 "scaffold-file-ancestor",
-                vec![app("client", "package.json")],
+                vec![options::vite_spa("client", "package.json")],
                 ["package.json", "package.json/.gitignore"],
             ),
             (
                 "template-file-ancestor",
-                vec![app("client", "scripts/jig")],
+                vec![options::vite_spa("client", "scripts/jig")],
                 ["scripts/jig", "scripts/jig/.gitignore"],
             ),
             (
                 "case-folded-frontends",
-                vec![app("first", "Web"), app("second", "web")],
+                vec![
+                    options::vite_spa("first", "Web"),
+                    options::vite_spa("second", "web"),
+                ],
                 ["Web/", "web/"],
             ),
         ] {
@@ -263,29 +249,12 @@ fn init_rejects_portable_scaffold_output_collisions_before_any_repository_write(
             let outside = temp.path().join(format!("outside-{case_name}-{force}"));
             fs::write(&outside, "outside sentinel\n").unwrap();
 
-            let error = run_init(InitOpts {
-                path: destination.clone(),
-                scaffold: ScaffoldOpts {
-                    preset: Some(ScaffoldPreset::RustReact),
-                    db: Some(ScaffoldDb::None),
-                    frontends: Vec::new(),
-                    frontend_list: Vec::new(),
-                    metrics: None,
-                    jobs: None,
-                },
-                template: Some(template.path().display().to_string()),
-                template_mode: None,
-                vcs_ref: None,
+            let error = run_init(collision_options(
+                destination.clone(),
+                template.path(),
                 force,
-                defaults: false,
-                no_input: true,
-                no_vault: true,
-                answers: AnswerOpts {
-                    repo_name: Some("demo".into()),
-                    frontend_apps,
-                    ..AnswerOpts::default()
-                },
-            })
+                frontend_apps,
+            ))
             .unwrap_err()
             .to_string();
 
@@ -335,23 +304,13 @@ fn harness_only_init_rejects_non_unicode_managed_parent_before_publication() {
     let destination = temp.path().join("repo");
 
     let error = run_init(InitOpts {
-        path: destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::HarnessOnly),
             ..ScaffoldOpts::default()
         },
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("demo"),
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap_err()
     .to_string();

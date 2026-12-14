@@ -114,16 +114,8 @@ targets = [{ component = "api", action = "test" }]
             .unwrap();
         }
         run_update(UpdateOpts {
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
             recopy,
-            launcher_only: false,
-            add_openapi_check: false,
-            force: true,
-            vcs_ref: None,
-            defaults: true,
-            no_input: true,
+            ..options::forced_update(repo.clone())
         })
         .unwrap();
         let rendered = read_answers_toml(&answers_path).unwrap();

@@ -531,16 +531,8 @@ fn assert_rust_only_update_preserves_project_files(
     fs::write(destination.join("README.md"), &project_readme).unwrap();
     fs::write(destination.join(&source_path), project_source).unwrap();
     run_update(UpdateOpts {
-        path: destination.to_path_buf(),
-        template: None,
-        template_mode: None,
         recopy: true,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: false,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::update(destination.to_path_buf())
     })
     .unwrap();
     assert_eq!(
@@ -576,19 +568,13 @@ fn assert_rust_only_generated_repository(case: RustOnlyAcceptanceCase) {
     };
 
     let report = run_init(InitOpts {
-        path: destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(case.preset),
             ..ScaffoldOpts::default()
         },
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
         answers,
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
     let report = serde_json::to_value(report).unwrap();

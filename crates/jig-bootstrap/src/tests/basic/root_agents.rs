@@ -209,22 +209,9 @@ fn adopt_appends_jig_block_to_existing_root_agents() {
     .unwrap();
 
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("demo"),
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -264,22 +251,9 @@ fn adopt_refuses_to_replace_symlinked_root_agents_without_force() {
     create_symlink(Path::new("AGENTS.shared.md"), &repo.join("AGENTS.md")).unwrap();
 
     let error = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("demo"),
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap_err()
     .to_string();
@@ -298,22 +272,10 @@ fn adopt_refuses_to_replace_symlinked_root_agents_without_force() {
     );
 
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        vcs_ref: None,
         force: true,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("demo"),
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -346,22 +308,9 @@ fn adopt_rejects_malformed_existing_root_agents_jig_block() {
     .unwrap();
 
     let error = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo,
-        template: Some(template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("demo"),
+        ..options::adopt_from(repo, template.path())
     })
     .unwrap_err()
     .to_string();

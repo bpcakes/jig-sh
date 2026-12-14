@@ -20,23 +20,14 @@ fn assert_command_migration_alias_survives_update(recopy: bool) {
         let repo = temp.path().join("ExampleProject");
         write_test_crate_guide(&repo);
         run_adopt(AdoptOpts {
-            components: Default::default(),
-            path: repo.clone(),
-            template: Some(template.path().display().to_string()),
             template_mode: Some(TemplateMode::Committed),
-            vcs_ref: None,
-            force: false,
-            write: true,
-            minimal: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
             answers: AnswerOpts {
                 repo_name: Some("ExampleProject".into()),
                 backend_language: Some(BackendLanguage::Rust),
                 sqlx_enabled: Some(false),
                 ..AnswerOpts::default()
             },
+            ..options::adopt_from(repo.clone(), template.path())
         })
         .unwrap();
 
@@ -118,16 +109,8 @@ fn assert_command_migration_alias_survives_update(recopy: bool) {
         // the alias must resolve before and after the real update transaction.
         assert_migration_alias(&repo, version, "command");
         run_update(UpdateOpts {
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
             recopy,
-            launcher_only: false,
-            add_openapi_check: false,
-            force: true,
-            vcs_ref: None,
-            defaults: true,
-            no_input: true,
+            ..options::forced_update(repo.clone())
         })
         .unwrap();
         assert_migration_alias(&repo, CURRENT_CONTRACT_VERSION, "shell");

@@ -3,23 +3,6 @@ use std::process::Command;
 use super::*;
 use crate::template_source::{TemplateRenderSource, prepare_template_source_from_base};
 
-/// A forced update of `path` that advances from `template`, or from the
-/// stored source.
-fn forced_update(path: PathBuf, template: Option<String>) -> UpdateOpts {
-    UpdateOpts {
-        path,
-        template,
-        template_mode: None,
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
-    }
-}
-
 #[cfg(unix)]
 #[test]
 fn local_source_stamp_tracks_transitive_and_untracked_crate_content() {
@@ -320,30 +303,10 @@ fn update_uses_stored_embedded_template_by_default() {
     let repo = temp.path().join("repo");
     write_test_crate_guide(&repo);
 
-    with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
-        run_adopt(AdoptOpts {
-            components: Default::default(),
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
-            vcs_ref: None,
-            force: false,
-            write: true,
-            minimal: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
-            answers: AnswerOpts {
-                repo_name: Some("demo".into()),
-                sqlx_enabled: Some(false),
-                ..AnswerOpts::default()
-            },
-        })
-        .unwrap()
-    });
+    adopt_with_unreleased_build(repo.clone()).unwrap();
     fs::write(repo.join("scripts/install-jig.sh"), "# locally changed\n").unwrap();
 
-    run_update(forced_update(repo.clone(), None)).unwrap();
+    run_update(options::forced_update(repo.clone())).unwrap();
 
     let answers = read_answers_toml(&repo.join(".jig.toml")).unwrap();
     assert_eq!(
@@ -553,9 +516,12 @@ fn update_rejects_explicit_switch_from_committed_source_to_embedded_source() {
     let template = materialize_template_git_worktree();
     adopt_repo_for_test(&repo, template.path(), TemplateMode::Committed);
 
-    let error = run_update(forced_update(repo, Some(EMBEDDED_TEMPLATE_SOURCE.into())))
-        .unwrap_err()
-        .to_string();
+    let error = run_update(UpdateOpts {
+        template: Some(EMBEDDED_TEMPLATE_SOURCE.into()),
+        ..options::forced_update(repo)
+    })
+    .unwrap_err()
+    .to_string();
 
     assert!(error.contains("cannot switch template source paths"));
 }
@@ -702,22 +668,9 @@ fn default_template_mode_rejects_local_only_mode_before_clone() {
 
     // The default template is remote, so this must fail before any git clone can start.
     let error = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo,
-        template: None,
         template_mode: Some(TemplateMode::Committed),
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("demo"),
+        ..options::adopt(repo)
     })
     .unwrap_err();
 
@@ -766,22 +719,8 @@ exit 0
     let _git_bin = EnvVarGuard::set(jig_git::GIT_BIN_ENV, &git_path);
 
     let error = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo,
-        template: None,
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("demo"),
+        ..options::adopt(repo)
     })
     .unwrap_err()
     .to_string();

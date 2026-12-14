@@ -20,36 +20,21 @@ fn fixture(temp: &Path, files: &[(&str, &str)]) -> PathBuf {
 
 fn adopt_opts(repo: &Path, template: &Path, answers: AnswerOpts) -> AdoptOpts {
     AdoptOpts {
-        components: Default::default(),
-        path: repo.to_path_buf(),
-        template: Some(template.display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         write: false,
-        minimal: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("ExampleProject".into()),
             ..answers
         },
+        ..options::adopt_from(repo.to_path_buf(), template)
     }
 }
 
 fn update(repo: &Path, template: &Path, recopy: bool) {
     run_update(UpdateOpts {
-        path: repo.to_path_buf(),
         template: Some(template.display().to_string()),
-        template_mode: None,
         recopy,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: false,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::update(repo.to_path_buf())
     })
     .unwrap();
 }
@@ -151,10 +136,7 @@ fn explicit_sqlx_disable_reaches_review_and_generated_checks() {
             sqlx_enabled: Some(false),
             ..AnswerOpts::default()
         },
-        AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        options::answers_from_file(answers_file),
     ] {
         let output = run_adopt(adopt_opts(&repo, template.path(), answers)).unwrap();
 
@@ -401,21 +383,13 @@ fn run_init_rejects_schema_dumps_when_sqlx_is_disabled() {
     let destination = temp.path().join("repo");
 
     let error = run_init(InitOpts {
-        path: destination,
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("demo".into()),
             sqlx_enabled: Some(false),
             schema_dump_enabled: Some(true),
             ..AnswerOpts::default()
         },
+        ..options::init_from(destination, template.path())
     })
     .unwrap_err()
     .to_string();
@@ -434,17 +408,7 @@ fn adopt_with_real_template_keeps_sqlx_files_when_enabled() {
     fs::write(repo.join("crates/api/AGENTS.md"), "crate guide").unwrap();
 
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("demo".into()),
             sqlx_enabled: Some(true),
@@ -452,6 +416,7 @@ fn adopt_with_real_template_keeps_sqlx_files_when_enabled() {
             rust_sqlx_metadata_dir: Some(".sqlx".into()),
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -492,17 +457,7 @@ fn adopt_with_versioned_artifacts_omits_migration_add_capability_and_guidance() 
     fs::write(repo.join("crates/api/AGENTS.md"), "crate guide").unwrap();
 
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("demo".into()),
             sqlx_enabled: Some(true),
@@ -511,6 +466,7 @@ fn adopt_with_versioned_artifacts_omits_migration_add_capability_and_guidance() 
             rust_sqlx_metadata_dir: Some(".sqlx".into()),
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -535,17 +491,7 @@ fn adopt_with_sqlx_and_schema_dumps_disabled_hides_schema_dump_target() {
     fs::write(repo.join("crates/api/AGENTS.md"), "crate guide").unwrap();
 
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("demo".into()),
             sqlx_enabled: Some(true),
@@ -554,6 +500,7 @@ fn adopt_with_sqlx_and_schema_dumps_disabled_hides_schema_dump_target() {
             rust_sqlx_metadata_dir: Some(".sqlx".into()),
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -579,15 +526,6 @@ fn schema_dump_is_an_explicit_utility_and_only_schema_check_is_a_work_gate() {
     let template = materialize_template_worktree();
 
     run_init(InitOpts {
-        path: repo.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("ExampleProject".into()),
             sqlx_enabled: Some(true),
@@ -600,6 +538,7 @@ fn schema_dump_is_an_explicit_utility_and_only_schema_check_is_a_work_gate() {
             schema_docs_dir: Some("artifacts/schema".into()),
             ..AnswerOpts::default()
         },
+        ..options::init_from(repo.clone(), template.path())
     })
     .unwrap();
 

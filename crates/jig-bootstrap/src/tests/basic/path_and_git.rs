@@ -28,19 +28,13 @@ fn init_rejects_parent_components_before_answers_or_directory_creation() {
     for force in [false, true] {
         for requested in ["missing/../existing", "missing/.."] {
             let opts = InitOpts {
-                path: PathBuf::from(requested),
-                scaffold: ScaffoldOpts::default(),
-                template: None,
-                template_mode: None,
-                vcs_ref: None,
                 force,
                 defaults: false,
-                no_input: true,
-                no_vault: true,
                 answers: AnswerOpts {
                     answers_file: Some(invocation.join("answers-that-must-not-be-read.toml")),
                     ..AnswerOpts::default()
                 },
+                ..options::init(PathBuf::from(requested))
             };
 
             for error in [
@@ -83,49 +77,23 @@ fn init_and_adopt_resolve_relative_bootstrap_paths_from_invocation_cwd() {
     let _cwd = CurrentDirGuard::set(&other);
 
     run_init(InitOpts {
-        path: PathBuf::from("new-repo"),
-        scaffold: ScaffoldOpts::default(),
         template: Some("template".into()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::init(PathBuf::from("new-repo"))
     })
     .unwrap();
     assert!(invocation.join("new-repo/.jig.toml").exists());
 
     fs::create_dir_all(invocation.join("existing-repo")).unwrap();
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: PathBuf::from("existing-repo"),
         template: Some("template".into()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::adopt(PathBuf::from("existing-repo"))
     })
     .unwrap();
     assert!(invocation.join("existing-repo/.jig.toml").exists());
 
     run_update(UpdateOpts {
-        path: PathBuf::from("existing-repo"),
         template: Some("template".into()),
-        template_mode: None,
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: false,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::update(PathBuf::from("existing-repo"))
     })
     .unwrap();
 }
@@ -149,19 +117,9 @@ marketplaces = []
     let destination = temp.path().join("repo");
 
     run_init(InitOpts {
-        path: destination.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_from_file(answers_file),
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
 
@@ -186,19 +144,9 @@ fn run_init_preserves_an_authored_repository_from_its_answers_file() {
     let destination = temp.path().join("repo");
 
     run_init(InitOpts {
-        path: destination.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_from_file(answers_file),
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
 
@@ -254,19 +202,9 @@ plugins = []
     let destination = temp.path().join("repo");
 
     run_init(InitOpts {
-        path: destination.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_from_file(answers_file),
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
 
@@ -305,21 +243,14 @@ fn run_init_falls_back_only_for_unsupported_git_branch_flag() {
     let template = materialize_template_worktree();
     let destination = temp.path().join("repo");
     let output = run_init(InitOpts {
-        path: destination,
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("demo".into()),
             default_branch: Some("trunk".into()),
             sqlx_enabled: Some(false),
             ..AnswerOpts::default()
         },
+        ..options::init_from(destination, template.path())
     })
     .unwrap();
 
@@ -357,20 +288,9 @@ fn run_init_surfaces_git_branch_init_failures() {
 
     let template = materialize_template_worktree();
     let error = run_init(InitOpts {
-        path: temp.path().join("repo"),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("demo"),
+        ..options::init_from(temp.path().join("repo"), template.path())
     })
     .unwrap_err()
     .to_string();
@@ -391,23 +311,14 @@ fn adopt_with_real_template_runs_destination_tasks() {
     write_test_crate_guide(&repo);
 
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("demo".into()),
             sqlx_enabled: Some(false),
             rust_migration_dir: Some("migrations".into()),
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -448,22 +359,9 @@ fn adopt_keeps_project_owned_build_and_lint_configuration() {
     }
 
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("demo"),
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 

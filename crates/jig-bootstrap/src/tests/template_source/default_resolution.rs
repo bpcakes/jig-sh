@@ -54,22 +54,8 @@ exit 0
     let _git_bin = EnvVarGuard::set(jig_git::GIT_BIN_ENV, &git_path);
 
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: None,
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("demo"),
+        ..options::adopt(repo.clone())
     })
     .unwrap();
 
@@ -148,27 +134,7 @@ fn run_adopt_uses_embedded_template_for_unreleased_build_policy() {
     let repo = temp.path().join("repo");
     write_test_crate_guide(&repo);
 
-    with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
-        run_adopt(AdoptOpts {
-            components: Default::default(),
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
-            vcs_ref: None,
-            force: false,
-            write: true,
-            minimal: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
-            answers: AnswerOpts {
-                repo_name: Some("demo".into()),
-                sqlx_enabled: Some(false),
-                ..AnswerOpts::default()
-            },
-        })
-        .unwrap()
-    });
+    adopt_with_unreleased_build(repo.clone()).unwrap();
 
     let answers = read_answers_toml(&repo.join(".jig.toml")).unwrap();
     assert_eq!(

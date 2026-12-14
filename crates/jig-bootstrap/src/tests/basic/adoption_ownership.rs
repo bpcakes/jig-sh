@@ -14,21 +14,7 @@ fn adopt_defaults_to_tooling_only_when_sqlx_answers_are_omitted() {
     let template = materialize_template_worktree();
     let repo = temp.path().join("repo");
     fs::create_dir_all(&repo).unwrap();
-    let output = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
-    })
-    .unwrap();
+    let output = run_adopt(options::adopt_from(repo.clone(), template.path())).unwrap();
 
     assert!(
         output["detection_report"]["summary"]
@@ -102,21 +88,11 @@ fn adopt_resolves_relative_answers_file_from_the_launcher_invocation_directory()
     let _cwd = CurrentDirGuard::set(&other);
 
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: PathBuf::from("repo"),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             answers_file: Some(PathBuf::from("answers.toml")),
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(PathBuf::from("repo"), template.path())
     })
     .unwrap();
 
@@ -135,22 +111,9 @@ fn adopt_minimal_writes_config_and_agent_scaffolding_only() {
     fs::write(repo.join("README.md"), "project\n").unwrap();
 
     let output = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
         minimal: true,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("demo"),
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -161,16 +124,9 @@ fn adopt_minimal_writes_config_and_agent_scaffolding_only() {
     assert_minimal_contract(&repo);
 
     run_update(UpdateOpts {
-        path: repo.clone(),
         template: Some(template.path().display().to_string()),
-        template_mode: None,
         recopy: true,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: false,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::update(repo.clone())
     })
     .unwrap();
 

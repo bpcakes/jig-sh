@@ -17,22 +17,8 @@ fn adopt_local_git_template_defaults_to_committed_mode() {
     write_test_crate_guide(&repo);
 
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("demo"),
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -59,22 +45,8 @@ fn adopt_local_git_template_rejects_dirty_committed_source() {
     write_test_crate_guide(&repo);
 
     let error = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo,
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("demo"),
+        ..options::adopt_from(repo, template.path())
     })
     .unwrap_err()
     .to_string();
@@ -100,20 +72,7 @@ fn update_rejects_legacy_working_tree_template_state() {
     );
     write_answers_toml(&answers_path, &answers).unwrap();
 
-    let error = run_update(UpdateOpts {
-        path: repo,
-        template: None,
-        template_mode: None,
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: false,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
-    })
-    .unwrap_err()
-    .to_string();
+    let error = run_update(options::update(repo)).unwrap_err().to_string();
 
     assert!(error.contains("Unsupported legacy template mode 'working-tree'"));
     assert!(error.contains("committed template source"));
@@ -131,16 +90,9 @@ fn update_committed_mode_rejects_switching_local_template_checkout() {
     adopt_repo_for_test(&repo, template.path(), TemplateMode::Committed);
 
     let error = run_update(UpdateOpts {
-        path: repo,
         template: Some(other_template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: false,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::update(repo)
     })
     .unwrap_err()
     .to_string();
@@ -167,19 +119,7 @@ fn update_default_committed_mode_uses_clean_local_template_head() {
         "template update",
     );
 
-    run_update(UpdateOpts {
-        path: repo.clone(),
-        template: None,
-        template_mode: None,
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
-    })
-    .unwrap();
+    run_update(options::forced_update(repo.clone())).unwrap();
 
     let root_guide = fs::read_to_string(repo.join("AGENTS.md")).unwrap();
     assert!(root_guide.contains("Default Update Marker"));
@@ -201,19 +141,7 @@ fn update_replaces_jig_block_without_overwriting_custom_root_agents() {
     adopt_repo_for_test(&repo, template.path(), TemplateMode::Committed);
     commit_template_root_guide(template.path(), "Updated Jig Block\n", "template update");
 
-    run_update(UpdateOpts {
-        path: repo.clone(),
-        template: None,
-        template_mode: None,
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
-    })
-    .unwrap();
+    run_update(options::forced_update(repo.clone())).unwrap();
 
     let root_guide = fs::read_to_string(repo.join("AGENTS.md")).unwrap();
     assert!(root_guide.contains("Custom repo guidance."));
@@ -235,23 +163,14 @@ fn update_recopy_seeds_then_preserves_authored_file_budget_policy() {
     write_test_crate_guide(&repo);
 
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("ExampleProject".into()),
             backend_language: Some(BackendLanguage::Rust),
             sqlx_enabled: Some(false),
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -270,16 +189,8 @@ fn update_recopy_seeds_then_preserves_authored_file_budget_policy() {
     answers.insert("default_branch".into(), TomlValue::String("master".into()));
     write_answers_toml(&answers_path, &answers).unwrap();
     run_update(UpdateOpts {
-        path: repo,
-        template: None,
-        template_mode: None,
         recopy: true,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(repo)
     })
     .unwrap();
 
@@ -315,16 +226,8 @@ fn update_and_recopy_upgrade_from_contract_eight() {
         )
         .unwrap();
         run_update(UpdateOpts {
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
             recopy,
-            launcher_only: false,
-            add_openapi_check: false,
-            force: true,
-            vcs_ref: None,
-            defaults: true,
-            no_input: true,
+            ..options::forced_update(repo.clone())
         })
         .unwrap();
 
@@ -351,23 +254,14 @@ fn update_recopy_preserves_authored_file_budget_action_alias_and_profile_removal
         let repo = temp.path().join(format!("repo-{choice}"));
         write_test_crate_guide(&repo);
         run_adopt(AdoptOpts {
-            components: Default::default(),
-            path: repo.clone(),
-            template: Some(template.path().display().to_string()),
             template_mode: Some(TemplateMode::Committed),
-            vcs_ref: None,
-            force: false,
-            write: true,
-            minimal: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
             answers: AnswerOpts {
                 repo_name: Some(format!("Example{choice}")),
                 backend_language: Some(BackendLanguage::Rust),
                 sqlx_enabled: Some(false),
                 ..AnswerOpts::default()
             },
+            ..options::adopt_from(repo.clone(), template.path())
         })
         .unwrap();
 
@@ -425,16 +319,8 @@ fn update_recopy_preserves_authored_file_budget_action_alias_and_profile_removal
         write_answers_toml(&answers_path, &answers).unwrap();
 
         let output = run_update(UpdateOpts {
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
             recopy: true,
-            launcher_only: false,
-            add_openapi_check: false,
-            force: true,
-            vcs_ref: None,
-            defaults: true,
-            no_input: true,
+            ..options::forced_update(repo.clone())
         })
         .unwrap();
 
@@ -581,16 +467,8 @@ fn post_deletion_binary_retires_registry_recognized_legacy_asset_when_file_budge
     fs::remove_file(repo.join(".jig/file-budget.toml")).unwrap();
 
     let phase_one = run_update(UpdateOpts {
-        path: repo.clone(),
-        template: None,
-        template_mode: None,
         recopy: true,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(repo.clone())
     })
     .unwrap();
     assert_eq!(
@@ -614,19 +492,7 @@ fn post_deletion_binary_retires_registry_recognized_legacy_asset_when_file_budge
     git(&repo, ["commit", "-m", "phase one"]).unwrap();
 
     // Phase two evaluates repo:file-budget itself; no prior check is needed.
-    let phase_two = run_update(UpdateOpts {
-        path: repo.clone(),
-        template: None,
-        template_mode: None,
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
-    })
-    .unwrap();
+    let phase_two = run_update(options::forced_update(repo.clone())).unwrap();
     assert_eq!(
         phase_two["legacy_file_budget_migration"]["status"],
         "retire"
@@ -665,20 +531,9 @@ fn update_refuses_managed_file_changes_without_force() {
     .unwrap();
     git(template.path(), ["commit", "-m", "template update"]).unwrap();
 
-    let error = run_update(UpdateOpts {
-        path: repo.clone(),
-        template: None,
-        template_mode: None,
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: false,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
-    })
-    .unwrap_err()
-    .to_string();
+    let error = run_update(options::update(repo.clone()))
+        .unwrap_err()
+        .to_string();
 
     assert!(error.contains("Update would overwrite or remove template-managed paths"));
     assert!(error.contains(".agent/.cache/.gitignore"));
@@ -687,19 +542,7 @@ fn update_refuses_managed_file_changes_without_force() {
         original_policy
     );
 
-    run_update(UpdateOpts {
-        path: repo.clone(),
-        template: None,
-        template_mode: None,
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
-    })
-    .unwrap();
+    run_update(options::forced_update(repo.clone())).unwrap();
 
     let policy = fs::read_to_string(repo.join(".agent/.cache/.gitignore")).unwrap();
     assert!(policy.contains("# updated cache policy"));
@@ -716,20 +559,7 @@ fn update_default_committed_mode_rejects_dirty_local_template() {
     adopt_repo_for_test(&repo, template.path(), TemplateMode::Committed);
     fs::write(template.path().join("DIRTY.txt"), "dirty").unwrap();
 
-    let error = run_update(UpdateOpts {
-        path: repo,
-        template: None,
-        template_mode: None,
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: false,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
-    })
-    .unwrap_err()
-    .to_string();
+    let error = run_update(options::update(repo)).unwrap_err().to_string();
 
     assert!(error.contains("clean git working tree"));
 }
@@ -752,16 +582,8 @@ fn update_committed_mode_with_vcs_ref_only_updates_metadata() {
     let new_ref = commit_template_root_guide(template.path(), "# Newer Marker\n", "newer template");
 
     run_update(UpdateOpts {
-        path: repo.clone(),
-        template: None,
-        template_mode: None,
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
         vcs_ref: Some(new_ref.clone()),
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(repo.clone())
     })
     .unwrap();
 

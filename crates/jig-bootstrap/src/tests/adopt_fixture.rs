@@ -23,6 +23,15 @@ pub(super) fn run_adopt(opts: AdoptOpts) -> Result<Value> {
     super::super::run_adopt(opts)
 }
 
+pub(super) fn adopt_with_unreleased_build(path: PathBuf) -> Result<Value> {
+    with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
+        run_adopt(AdoptOpts {
+            answers: options::answers_without_sqlx("demo"),
+            ..options::adopt(path)
+        })
+    })
+}
+
 fn is_safe_fixture_destination(destination: &Path, temp_root: &Path) -> bool {
     let Ok(metadata) = fs::symlink_metadata(destination) else {
         return false;

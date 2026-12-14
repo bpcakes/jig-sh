@@ -63,23 +63,13 @@ fn rust_only_foundation_preserves_rust_react_output_and_report() {
     let destination = temp.path().join("ExampleProject");
 
     let output = run_init(InitOpts {
-        path: destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::RustReact),
             db: Some(ScaffoldDb::None),
-            frontends: Vec::new(),
             frontend_list: vec![parse_scaffold_frontend("web").unwrap()],
-            metrics: None,
-            jobs: None,
+            ..ScaffoldOpts::default()
         },
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
     let scaffold = &output["scaffold"];
@@ -146,26 +136,17 @@ fn rust_only_foundation_preserves_go_react_output_and_report() {
     let destination = temp.path().join("ExampleProject");
 
     let output = run_init(InitOpts {
-        path: destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::GoReact),
             db: Some(ScaffoldDb::None),
-            frontends: Vec::new(),
             frontend_list: vec![parse_scaffold_frontend("web").unwrap()],
-            metrics: None,
-            jobs: None,
+            ..ScaffoldOpts::default()
         },
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             go_module: Some("example.com/ExampleProject".into()),
             ..AnswerOpts::default()
         },
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
     let scaffold = &output["scaffold"];
@@ -211,19 +192,11 @@ fn rust_only_foundation_preserves_harness_only_output_and_report() {
     let destination = temp.path().join("ExampleVault");
 
     let output = run_init(InitOpts {
-        path: destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::HarnessOnly),
             ..ScaffoldOpts::default()
         },
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
 

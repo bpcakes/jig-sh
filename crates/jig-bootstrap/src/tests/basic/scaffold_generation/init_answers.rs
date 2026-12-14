@@ -84,20 +84,13 @@ fn run_init_uses_native_renderer_and_git() {
     let template = materialize_template_worktree();
     let destination = temp.path().join("repo");
     let output = run_init(InitOpts {
-        path: destination.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("demo".into()),
             rust_migration_dir: Some("migrations".into()),
             ..AnswerOpts::default()
         },
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
 
@@ -117,20 +110,8 @@ fn run_init_sqlx_disabled_defaults_to_harness_only_safe_commands() {
     let destination = temp.path().join("repo");
 
     run_init(InitOpts {
-        path: destination.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("demo"),
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
 
@@ -150,22 +131,15 @@ fn run_init_explicit_harness_only_writes_no_starter_application() {
     let destination = temp.path().join("repo");
 
     let output = run_init(InitOpts {
-        path: destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::HarnessOnly),
             ..ScaffoldOpts::default()
         },
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("demo".into()),
             ..AnswerOpts::default()
         },
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
 
@@ -181,26 +155,16 @@ fn run_init_rejects_minimal_answers_with_rust_react_before_writes() {
     let temp = tempdir().unwrap();
     let destination = temp.path().join("repo");
     let error = run_init(InitOpts {
-        path: destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::RustReact),
             db: Some(ScaffoldDb::None),
-            frontends: Vec::new(),
-            frontend_list: Vec::new(),
-            metrics: None,
-            jobs: None,
+            ..ScaffoldOpts::default()
         },
-        template: None,
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             harness_footprint: Some(HarnessFootprint::Minimal),
             ..AnswerOpts::default()
         },
+        ..options::init(destination.clone())
     })
     .unwrap_err()
     .to_string();
@@ -218,20 +182,13 @@ fn run_init_normalizes_minimal_answers_to_harness_only() {
     let destination = temp.path().join("repo");
 
     let output = run_init(InitOpts {
-        path: destination.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("demo".into()),
             harness_footprint: Some(HarnessFootprint::Minimal),
             ..AnswerOpts::default()
         },
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
 
@@ -289,26 +246,17 @@ proxy = false
     let destination = invocation.join("generated");
 
     let output = run_init(InitOpts {
-        path: PathBuf::from("generated"),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::RustReact),
             db: Some(ScaffoldDb::None),
-            frontends: Vec::new(),
-            frontend_list: Vec::new(),
-            metrics: None,
-            jobs: None,
+            ..ScaffoldOpts::default()
         },
         template: Some("template".into()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             answers_file: Some(PathBuf::from("answers.toml")),
             ..AnswerOpts::default()
         },
+        ..options::init(PathBuf::from("generated"))
     })
     .unwrap();
 
@@ -358,22 +306,11 @@ web_package_manager = "pnpm"
     let destination = temp.path().join("generated");
 
     run_init(InitOpts {
-        path: destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::RustReact),
             db: Some(ScaffoldDb::None),
-            frontends: Vec::new(),
-            frontend_list: Vec::new(),
-            metrics: None,
-            jobs: None,
+            ..ScaffoldOpts::default()
         },
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             answers_file: Some(answers_file),
             repo_name: Some("cli-app".into()),
@@ -382,6 +319,7 @@ web_package_manager = "pnpm"
             web_package_manager: Some("npm".into()),
             ..AnswerOpts::default()
         },
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
 
@@ -409,26 +347,16 @@ fn run_init_rejects_malformed_or_conflicting_answers_before_destination_writes()
     let malformed_destination = temp.path().join("malformed-repo");
 
     let error = run_init(InitOpts {
-        path: malformed_destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::RustReact),
             db: Some(ScaffoldDb::None),
-            frontends: Vec::new(),
-            frontend_list: Vec::new(),
-            metrics: None,
-            jobs: None,
+            ..ScaffoldOpts::default()
         },
-        template: None,
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             answers_file: Some(malformed_answers),
             ..AnswerOpts::default()
         },
+        ..options::init(malformed_destination.clone())
     })
     .unwrap_err()
     .to_string();
@@ -453,26 +381,17 @@ role = "spa"
     .unwrap();
     let conflicting_destination = temp.path().join("conflicting-repo");
     let error = run_init(InitOpts {
-        path: conflicting_destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::RustReact),
             db: Some(ScaffoldDb::None),
             frontends: vec![parse_scaffold_frontend("web").unwrap()],
-            frontend_list: Vec::new(),
-            metrics: None,
-            jobs: None,
+            ..ScaffoldOpts::default()
         },
-        template: None,
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             answers_file: Some(conflicting_answers),
             ..AnswerOpts::default()
         },
+        ..options::init(conflicting_destination.clone())
     })
     .unwrap_err()
     .to_string();
@@ -481,26 +400,17 @@ role = "spa"
 
     let unsafe_metadata_destination = temp.path().join("unsafe-metadata-repo");
     let error = run_init(InitOpts {
-        path: unsafe_metadata_destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::RustReact),
             db: Some(ScaffoldDb::Postgres),
             frontends: vec![parse_scaffold_frontend("web").unwrap()],
-            frontend_list: Vec::new(),
-            metrics: None,
-            jobs: None,
+            ..ScaffoldOpts::default()
         },
-        template: None,
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             rust_sqlx_metadata_dir: Some("../sqlx-cache".into()),
             ..AnswerOpts::default()
         },
+        ..options::init(unsafe_metadata_destination.clone())
     })
     .unwrap_err()
     .to_string();
@@ -512,26 +422,17 @@ role = "spa"
 
     let custom_metadata_destination = temp.path().join("custom-metadata-repo");
     let error = run_init(InitOpts {
-        path: custom_metadata_destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::RustReact),
             db: Some(ScaffoldDb::Postgres),
             frontends: vec![parse_scaffold_frontend("web").unwrap()],
-            frontend_list: Vec::new(),
-            metrics: None,
-            jobs: None,
+            ..ScaffoldOpts::default()
         },
-        template: None,
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             rust_sqlx_metadata_dir: Some("db/sqlx-cache".into()),
             ..AnswerOpts::default()
         },
+        ..options::init(custom_metadata_destination.clone())
     })
     .unwrap_err()
     .to_string();

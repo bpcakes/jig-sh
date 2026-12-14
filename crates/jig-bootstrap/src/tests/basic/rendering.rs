@@ -260,15 +260,8 @@ fn apply_staged_render_does_not_rewrite_preserved_files() {
         &staged,
         destination.path(),
         ApplyRenderOptions {
-            conflict_policy: ApplyRenderConflictPolicy::Accept,
             allow_answers_overwrite: true,
-            allow_contract_overwrite: false,
-            allow_manifest_overwrite: false,
-            dry_run: false,
-            backup_root: None,
-            progress: CliProgress::new("test"),
-            init_transaction: None,
-            update_transaction: None,
+            ..options::apply_render()
         },
     )
     .unwrap();
@@ -307,22 +300,7 @@ fn apply_staged_render_writes_the_managed_path_manifest_last() {
         retirement_paths: BTreeSet::new(),
     };
 
-    let report = apply_staged_render(
-        &staged,
-        destination.path(),
-        ApplyRenderOptions {
-            conflict_policy: ApplyRenderConflictPolicy::Accept,
-            allow_answers_overwrite: false,
-            allow_contract_overwrite: false,
-            allow_manifest_overwrite: false,
-            dry_run: false,
-            backup_root: None,
-            progress: CliProgress::new("test"),
-            init_transaction: None,
-            update_transaction: None,
-        },
-    )
-    .unwrap();
+    let report = apply_staged_render(&staged, destination.path(), options::apply_render()).unwrap();
 
     assert_eq!(
         report.files_created,
@@ -355,15 +333,8 @@ fn apply_staged_render_reports_managed_block_insertions_only_when_inserted() {
         &staged,
         destination.path(),
         ApplyRenderOptions {
-            conflict_policy: ApplyRenderConflictPolicy::Accept,
             allow_answers_overwrite: true,
-            allow_contract_overwrite: false,
-            allow_manifest_overwrite: false,
-            dry_run: false,
-            backup_root: None,
-            progress: CliProgress::new("test"),
-            init_transaction: None,
-            update_transaction: None,
+            ..options::apply_render()
         },
     )
     .unwrap();
@@ -375,15 +346,8 @@ fn apply_staged_render_reports_managed_block_insertions_only_when_inserted() {
         &staged,
         destination.path(),
         ApplyRenderOptions {
-            conflict_policy: ApplyRenderConflictPolicy::Accept,
             allow_answers_overwrite: true,
-            allow_contract_overwrite: false,
-            allow_manifest_overwrite: false,
-            dry_run: false,
-            backup_root: None,
-            progress: CliProgress::new("test"),
-            init_transaction: None,
-            update_transaction: None,
+            ..options::apply_render()
         },
     )
     .unwrap();
@@ -424,13 +388,7 @@ fn apply_staged_render_allows_root_agents_managed_block_update_without_force() {
         ApplyRenderOptions {
             conflict_policy: ApplyRenderConflictPolicy::Reject("conflict"),
             allow_answers_overwrite: true,
-            allow_contract_overwrite: false,
-            allow_manifest_overwrite: false,
-            dry_run: false,
-            backup_root: None,
-            progress: CliProgress::new("test"),
-            init_transaction: None,
-            update_transaction: None,
+            ..options::apply_render()
         },
     )
     .unwrap();
@@ -469,13 +427,7 @@ fn apply_staged_render_hard_fails_on_blocking_ancestors_before_preview_or_write(
                     ApplyRenderConflictPolicy::Reject("conflict")
                 },
                 dry_run,
-                allow_answers_overwrite: false,
-                allow_contract_overwrite: false,
-                allow_manifest_overwrite: false,
-                backup_root: None,
-                progress: CliProgress::new("test"),
-                init_transaction: None,
-                update_transaction: None,
+                ..options::apply_render()
             },
         )
         .unwrap_err()
@@ -539,13 +491,7 @@ fn apply_staged_render_rejects_reserved_git_metadata_aliases_before_any_operatio
                         ApplyRenderConflictPolicy::Reject("re-run with --force")
                     },
                     dry_run,
-                    allow_answers_overwrite: false,
-                    allow_contract_overwrite: false,
-                    allow_manifest_overwrite: false,
-                    backup_root: None,
-                    progress: CliProgress::new("test"),
-                    init_transaction: None,
-                    update_transaction: None,
+                    ..options::apply_render()
                 },
             )
             .unwrap_err()
@@ -623,13 +569,7 @@ fn apply_staged_render_rejects_active_and_retired_directory_leaves_before_any_op
                     ApplyRenderConflictPolicy::Reject("re-run with --force")
                 },
                 dry_run,
-                allow_answers_overwrite: false,
-                allow_contract_overwrite: false,
-                allow_manifest_overwrite: false,
-                backup_root: None,
-                progress: CliProgress::new("test"),
-                init_transaction: None,
-                update_transaction: None,
+                ..options::apply_render()
             },
         )
         .unwrap_err()
@@ -675,22 +615,7 @@ fn apply_staged_render_retires_leaf_symlink_without_touching_its_target() {
         retirement_paths: BTreeSet::from([PathBuf::from("retired")]),
     };
 
-    let report = apply_staged_render(
-        &staged,
-        destination.path(),
-        ApplyRenderOptions {
-            conflict_policy: ApplyRenderConflictPolicy::Accept,
-            dry_run: false,
-            allow_answers_overwrite: false,
-            allow_contract_overwrite: false,
-            allow_manifest_overwrite: false,
-            backup_root: None,
-            progress: CliProgress::new("test"),
-            init_transaction: None,
-            update_transaction: None,
-        },
-    )
-    .unwrap();
+    let report = apply_staged_render(&staged, destination.path(), options::apply_render()).unwrap();
 
     assert_eq!(report.files_removed, vec!["retired"]);
     assert!(fs::symlink_metadata(destination.path().join("retired")).is_err());
@@ -731,15 +656,8 @@ fn apply_staged_render_rejects_unsafe_backup_leaves_before_managed_mutation() {
             &staged,
             destination.path(),
             ApplyRenderOptions {
-                conflict_policy: ApplyRenderConflictPolicy::Accept,
-                dry_run: false,
-                allow_answers_overwrite: false,
-                allow_contract_overwrite: false,
-                allow_manifest_overwrite: false,
                 backup_root: Some(&destination.path().join("backups")),
-                progress: CliProgress::new("test"),
-                init_transaction: None,
-                update_transaction: None,
+                ..options::apply_render()
             },
         )
         .unwrap_err()
@@ -790,15 +708,8 @@ fn apply_staged_render_rejects_unsafe_backup_ancestors_before_managed_mutation()
         &staged,
         destination.path(),
         ApplyRenderOptions {
-            conflict_policy: ApplyRenderConflictPolicy::Accept,
-            dry_run: false,
-            allow_answers_overwrite: false,
-            allow_contract_overwrite: false,
-            allow_manifest_overwrite: false,
             backup_root: Some(&backup_root),
-            progress: CliProgress::new("test"),
-            init_transaction: None,
-            update_transaction: None,
+            ..options::apply_render()
         },
     )
     .unwrap_err()

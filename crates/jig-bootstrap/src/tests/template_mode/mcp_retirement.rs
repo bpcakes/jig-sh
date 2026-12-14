@@ -19,31 +19,14 @@ fn refresh(
 ) -> anyhow::Result<serde_json::Value> {
     if adopt {
         run_adopt(AdoptOpts {
-            components: Default::default(),
-            path: repo.to_path_buf(),
-            template: Some(template.display().to_string()),
             template_mode: Some(TemplateMode::Committed),
-            vcs_ref: None,
             force,
-            write: true,
-            minimal: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
-            answers: AnswerOpts::default(),
+            ..options::adopt_from(repo.to_path_buf(), template)
         })
     } else {
         run_update(UpdateOpts {
-            path: repo.to_path_buf(),
-            template: None,
-            template_mode: None,
-            recopy: false,
-            launcher_only: false,
-            add_openapi_check: false,
             force,
-            vcs_ref: None,
-            defaults: true,
-            no_input: true,
+            ..options::update(repo.to_path_buf())
         })
     }
 }

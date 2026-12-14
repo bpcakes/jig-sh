@@ -6,52 +6,30 @@ fn init_rolls_back_new_destination_after_planned_output_collision() {
     let temp = tempdir().unwrap();
     let template = materialize_template_worktree();
 
-    let app = |name: &str, dir: &str| FrontendApp {
-        name: name.into(),
-        dir: dir.into(),
-        coverage_threshold: 80,
-        kind: "vite".into(),
-        role: "spa".into(),
-    };
-
     for force in [false, true] {
         for (case_name, frontend_apps) in [
             (
                 "internal-case-folded-frontends",
-                vec![app("first", "Web"), app("second", "web")],
+                vec![
+                    options::vite_spa("first", "Web"),
+                    options::vite_spa("second", "web"),
+                ],
             ),
             (
                 "managed-scaffold-ancestor",
-                vec![app("client", "scripts/jig")],
+                vec![options::vite_spa("client", "scripts/jig")],
             ),
         ] {
             let created_ancestor = temp.path().join(format!("{case_name}-{force}"));
             let destination = created_ancestor.join("nested/new-repo");
             assert!(!destination.exists());
 
-            let error = run_init(InitOpts {
-                path: destination.clone(),
-                scaffold: ScaffoldOpts {
-                    preset: Some(ScaffoldPreset::RustReact),
-                    db: Some(ScaffoldDb::None),
-                    frontends: Vec::new(),
-                    frontend_list: Vec::new(),
-                    metrics: None,
-                    jobs: None,
-                },
-                template: Some(template.path().display().to_string()),
-                template_mode: None,
-                vcs_ref: None,
+            let error = run_init(collision_options(
+                destination.clone(),
+                template.path(),
                 force,
-                defaults: false,
-                no_input: true,
-                no_vault: true,
-                answers: AnswerOpts {
-                    repo_name: Some("demo".into()),
-                    frontend_apps,
-                    ..AnswerOpts::default()
-                },
-            })
+                frontend_apps,
+            ))
             .unwrap_err()
             .to_string();
 

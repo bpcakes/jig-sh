@@ -173,22 +173,9 @@ fn update_keeps_ignored_dependency_and_cache_guides_out_of_the_agent_map() {
     let template = materialize_template_git_worktree();
     write_test_crate_guide(&repo);
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("ExampleProject".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("ExampleProject"),
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
     git(&repo, ["add", "."]).unwrap();

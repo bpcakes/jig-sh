@@ -8,22 +8,15 @@ fn run_init_json_report_preserves_the_documented_top_level_contract() {
     let destination = temp.path().join("repo");
 
     let report = run_init(InitOpts {
-        path: destination,
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::HarnessOnly),
             ..ScaffoldOpts::default()
         },
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("demo".into()),
             ..AnswerOpts::default()
         },
+        ..options::init_from(destination, template.path())
     })
     .unwrap();
     let output = serde_json::to_value(report).unwrap();

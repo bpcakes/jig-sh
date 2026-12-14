@@ -477,23 +477,13 @@ fn run_init_rust_react_scaffold_omits_admin_contract_without_admin_frontend() {
     let destination = temp.path().join("public-app");
 
     run_init(InitOpts {
-        path: destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::RustReact),
             db: Some(ScaffoldDb::None),
-            frontends: Vec::new(),
             frontend_list: vec![parse_scaffold_frontend("web").unwrap()],
-            metrics: None,
-            jobs: None,
+            ..ScaffoldOpts::default()
         },
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
 
@@ -541,25 +531,16 @@ fn rust_react_admin_dynamic_values_use_formatter_stable_boundaries() {
     let destination = temp.path().join(&repo_name);
 
     run_init(InitOpts {
-        path: destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::RustReact),
             db: Some(ScaffoldDb::None),
-            frontends: Vec::new(),
             frontend_list: vec![
                 parse_scaffold_frontend(&format!("{frontend_name}:admin")).unwrap(),
             ],
-            metrics: None,
-            jobs: None,
+            ..ScaffoldOpts::default()
         },
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
 

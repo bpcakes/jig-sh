@@ -123,10 +123,7 @@ argv = ["npm", "run", "dev"]
     let error = init_with_web_answers(
         &temp.path().join("repo"),
         template.path(),
-        AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        options::answers_from_file(answers_file),
     )
     .unwrap_err()
     .to_string();
@@ -163,10 +160,7 @@ argv = ["npm", "run", "dev"]
     let error = init_with_web_answers(
         &temp.path().join("repo"),
         template.path(),
-        AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        options::answers_from_file(answers_file),
     )
     .unwrap_err()
     .to_string();
@@ -227,10 +221,7 @@ argv = ["npm", "run", "dev"]
     init_with_web_answers(
         &repo,
         template.path(),
-        AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        options::answers_from_file(answers_file),
     )
     .unwrap();
 
@@ -276,10 +267,7 @@ command = "cargo run -p demo-api"
     let output = init_with_web_answers(
         &repo,
         template.path(),
-        AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        options::answers_from_file(answers_file),
     )
     .unwrap();
 
@@ -533,17 +521,7 @@ fn adopt_accepts_npm_frontend_app_and_renders_current_web_and_dev_config() {
     .unwrap();
 
     let output = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("demo".into()),
             backend_language: Some(BackendLanguage::Rust),
@@ -552,6 +530,7 @@ fn adopt_accepts_npm_frontend_app_and_renders_current_web_and_dev_config() {
             frontend_apps: vec![vite_spa("web", "apps/web")],
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 

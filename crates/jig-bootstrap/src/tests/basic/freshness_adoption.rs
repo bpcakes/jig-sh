@@ -91,18 +91,12 @@ fn update_and_recopy_preserve_saved_git_policy_for_every_provenance() {
         for recopy in [false, true] {
             save_formatter(&repo, &action, None);
             run_update(UpdateOpts {
-                path: repo.clone(),
                 template: Some(template.path().display().to_string()),
-                template_mode: None,
                 recopy,
-                launcher_only: false,
-                add_openapi_check: false,
                 // Accept re-rendering the fixture-edited manifest; its authored
                 // policies must still survive the requested update.
                 force: true,
-                vcs_ref: None,
-                defaults: true,
-                no_input: true,
+                ..options::update(repo.clone())
             })
             .unwrap();
             let refreshed = saved_formatter(&repo);
@@ -141,16 +135,9 @@ fn update_and_recopy_retract_only_superseded_formatter_inference() {
             for recopy in [false, true] {
                 save_formatter(&repo, &old, None);
                 run_update(UpdateOpts {
-                    path: repo.clone(),
                     template: Some(template.path().display().to_string()),
-                    template_mode: None,
                     recopy,
-                    launcher_only: false,
-                    add_openapi_check: false,
-                    force: true,
-                    vcs_ref: None,
-                    defaults: true,
-                    no_input: true,
+                    ..options::forced_update(repo.clone())
                 })
                 .unwrap();
                 assert_eq!(

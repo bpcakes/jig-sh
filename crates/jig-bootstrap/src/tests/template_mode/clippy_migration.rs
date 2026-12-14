@@ -207,22 +207,9 @@ fn readoption_with_missing_managed_manifest_migrates_generated_clippy_command() 
     fs::remove_file(repo.join(managed_paths::MANIFEST_PATH)).unwrap();
 
     let output = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo,
-        template: Some(template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("demo"),
+        ..options::adopt_from(repo, template.path())
     })
     .unwrap();
 
@@ -481,16 +468,8 @@ fn rename_target_action_value(value: &mut TomlValue, component: &str, from: &str
 
 fn run_update_with_recopy(repo: PathBuf, recopy: bool) -> serde_json::Value {
     run_update(UpdateOpts {
-        path: repo,
-        template: None,
-        template_mode: None,
         recopy,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(repo)
     })
     .unwrap()
 }

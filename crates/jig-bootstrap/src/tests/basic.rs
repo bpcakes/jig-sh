@@ -54,26 +54,17 @@ fn regular_file_tree_snapshot(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 #[cfg(unix)]
 fn rollback_test_init_opts(path: PathBuf, force: bool) -> InitOpts {
     InitOpts {
-        path,
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::RustReact),
             db: Some(ScaffoldDb::None),
-            frontends: Vec::new(),
-            frontend_list: Vec::new(),
-            metrics: None,
-            jobs: None,
+            ..ScaffoldOpts::default()
         },
-        template: None,
-        template_mode: None,
-        vcs_ref: None,
         force,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("rollback-demo".into()),
             ..AnswerOpts::default()
         },
+        ..options::init(path)
     }
 }
 
@@ -111,23 +102,15 @@ fn add_managed_manifest_path(repo: &Path, relative: &str) {
 
 fn footprint_adopt_opts(repo: &Path, template: &Path, minimal: bool, force: bool) -> AdoptOpts {
     AdoptOpts {
-        components: Default::default(),
-        path: repo.to_path_buf(),
-        template: Some(template.display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
         force,
-        write: true,
         minimal,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("demo".into()),
             backend_language: Some(BackendLanguage::Rust),
             sqlx_enabled: Some(false),
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo.to_path_buf(), template)
     }
 }
 
@@ -303,15 +286,9 @@ fn assert_workflow_triggered_by(workflow: &str, paths: &[&str]) {
 
 fn update_opts(repo: &Path, template: &Path, force: bool) -> UpdateOpts {
     UpdateOpts {
-        path: repo.to_path_buf(),
         template: Some(template.display().to_string()),
-        template_mode: None,
         recopy: true,
-        launcher_only: false,
-        add_openapi_check: false,
         force,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::update(repo.to_path_buf())
     }
 }
