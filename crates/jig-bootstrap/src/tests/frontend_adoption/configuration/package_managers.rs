@@ -574,31 +574,12 @@ fn assert_package_manager_case(
     run_command: &str,
 ) {
     let repo = root.join(package_manager);
-    run_init(InitOpts {
-        path: repo.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some(format!("demo-{package_manager}")),
-            sqlx_enabled: Some(false),
-            web_package_manager: Some(package_manager.into()),
-            frontend_apps: vec![FrontendApp {
-                name: "web".into(),
-                dir: "apps/web".into(),
-                coverage_threshold: 80,
-                kind: "vite".into(),
-                role: "spa".into(),
-            }],
-            ..AnswerOpts::default()
-        },
-    })
-    .unwrap();
+    init_web_fixture(
+        &repo,
+        template,
+        format!("demo-{package_manager}"),
+        package_manager,
+    );
 
     assert_package_manager_rendered_helpers(&repo, package_manager, install_command, run_command);
     let web_check = fs::read_to_string(repo.join("scripts/check-webapps.sh")).unwrap();

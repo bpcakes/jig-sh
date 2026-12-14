@@ -8,31 +8,7 @@ fn init_pnpm_dependency_checker_fixture(
 ) -> (std::ffi::OsString, PathBuf, PathBuf) {
     use std::os::unix::fs::PermissionsExt;
 
-    run_init(InitOpts {
-        path: repo.to_path_buf(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("pnpm-checker-fixture".into()),
-            sqlx_enabled: Some(false),
-            web_package_manager: Some("pnpm".into()),
-            frontend_apps: vec![FrontendApp {
-                name: "web".into(),
-                dir: "apps/web".into(),
-                coverage_threshold: 80,
-                kind: "vite".into(),
-                role: "spa".into(),
-            }],
-            ..AnswerOpts::default()
-        },
-    })
-    .unwrap();
+    init_web_fixture(repo, template, "pnpm-checker-fixture", "pnpm");
 
     let fake_bin = repo.join("fake-bin");
     fs::create_dir_all(&fake_bin).unwrap();

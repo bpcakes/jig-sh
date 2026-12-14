@@ -471,31 +471,12 @@ fn generated_web_checks_track_lockfile_install_state(
     let template = materialize_template_worktree();
 
     let repo = temp.path().join(case_name);
-    run_init(InitOpts {
-        path: repo.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some(format!("sentinel-{case_name}")),
-            sqlx_enabled: Some(false),
-            web_package_manager: Some(package_manager.into()),
-            frontend_apps: vec![FrontendApp {
-                name: "web".into(),
-                dir: "apps/web".into(),
-                coverage_threshold: 80,
-                kind: "vite".into(),
-                role: "spa".into(),
-            }],
-            ..AnswerOpts::default()
-        },
-    })
-    .unwrap();
+    init_web_fixture(
+        &repo,
+        template.path(),
+        format!("sentinel-{case_name}"),
+        package_manager,
+    );
 
     fs::create_dir_all(repo.join("apps/web")).unwrap();
     let package_json = r#"{"private":true,"workspaces":["apps/web"]}"#;
@@ -534,10 +515,7 @@ fn generated_web_checks_track_lockfile_install_state(
     let fake_bin = repo.join("fake-bin");
     fs::create_dir_all(&fake_bin).unwrap();
     let fake_node = fake_bin.join("node");
-    fs::write(
-        &fake_node,
-        r#"#!/bin/sh
-# Metadata queries describe this fixed fixture. Do not feed their directory
+    let metadata = r#"# Metadata queries describe this fixed fixture. Do not feed their directory
 # arguments through the fingerprint fallback, which would hash the whole repo
 # on every Yarn identity lookup. Input and artifact changes are hashed below.
 case "${JIG_WEB_NODE_HELPER:-}" in
@@ -558,11 +536,8 @@ case "${JIG_WEB_NODE_HELPER:-}" in
     exit 0
     ;;
 esac
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-process-probe" ]; then
-  if kill -0 "$3" 2>/dev/null; then printf '%s\n' live; else printf '%s\n' stale; fi
-  exit 0
-fi
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-managed-npm" ]; then
+"#;
+    let managed_npm = r#"if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-managed-npm" ]; then
   launcher_operation="$3"
   app_dir="$4"
   operation_argument="$5"
@@ -604,95 +579,17 @@ if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-managed-npm" ]; then
     *) exit 2 ;;
   esac
 fi
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-yarn-lockfile-kind" ]; then
-  lockfile="${3:-}"
-  [ -n "$lockfile" ] && [ -f "$lockfile" ] && [ ! -L "$lockfile" ] || exit 1
-  if tr -d '\r' < "$lockfile" | grep -Eq '^# yarn lockfile v1$'; then
-    printf '%s\n' classic
-  else
-    printf '%s\n' berry
-  fi
-  exit 0
-fi
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-yarn-authority-preflight" ]; then
-  exit 0
-fi
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-yarn-classic-config" ]; then
-  printf '%s\n' 'classic:dGVzdA=='
-  exit 0
-fi
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-yarn-classic-pnp-proof" ]; then
-  [ -s "$4" ] || exit 1
-  cksum "$4" | awk '{print $1}'
-  exit 0
-fi
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-yarn-classic-manifest" ]; then
-  manifest="$3"
-  if tr '\n' ' ' < "$manifest" | grep -Eq '"installConfig"[[:space:]]*:[[:space:]]*\{[^}]*"pnp"[[:space:]]*:[[:space:]]*true'; then
-    printf '%s\n' true
-    exit 0
-  fi
-  exit 1
-fi
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-yarn-berry-config" ]; then
-  linker=pnp
-  if [ -f .yarnrc.yml ] && grep -Eq '^[[:space:]]*nodeLinker[[:space:]]*:[[:space:]]*(node-modules|pnpm)' .yarnrc.yml; then
-    linker=node-modules
-  fi
-  config="{\"nodeLinker\":\"$linker\",\"cacheFolder\":\"$(pwd)/.yarn/cache\",\"installStatePath\":\"$(pwd)/.yarn/install-state.gz\",\"pnpUnpluggedFolder\":\"$(pwd)/.yarn/unplugged\",\"pnpEnableInlining\":false,\"pnpEnableEsmLoader\":false}"
-  printf '%s' "$config" | base64 | tr -d '\n'
-  printf '\n'
-  exit 0
-fi
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-yarn-config-value" ]; then
-  config="$(printf '%s' "$3" | base64 --decode 2>/dev/null || printf '%s' "$3" | base64 -D)"
-  case "$4" in
-    nodeLinker) printf '%s\n' "$config" | sed -n 's/.*"nodeLinker":"\([^"]*\)".*/\1/p' ;;
-    *) exit 1 ;;
-  esac
-  exit 0
-fi
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-yarn-pnp-proof" ]; then
-  scope="$3"
-  for required in "$4" "$scope/.pnp.data.json" "$scope/.yarn/install-state.gz" "$scope/.yarn/cache/dependency.zip"; do
-    [ -s "$required" ] && [ ! -L "$required" ] || exit 1
-    cksum "$required"
-  done | cksum | awk '{print $1}'
-  exit 0
-fi
-
-if [ "${1:-}" = "-" ] && [ "${2:-}" = "--jig-node-modules-proof" ]; then
-  root="$3/node_modules"
-  entries="$(find "$root" -mindepth 1 \( -type f -o -type l \) ! -name '.jig-web-dependencies-v3' ! -name '.jig-web-dependencies-v3.tmp.*' ! -path "$root/.cache/*" ! -path "$root/.vite/*" ! -path "$root/.tmp/*" ! -name '.DS_Store' -print | LC_ALL=C sort)"
-  [ -n "$entries" ] || exit 1
-  printf '%s\n' "$entries" | while IFS= read -r entry; do
-    relative="${entry#"$root"/}"
-    if [ -L "$entry" ]; then
-      printf 'link %s %s\n' "$relative" "$(readlink "$entry")"
-    else
-      printf 'file %s %s\n' "$relative" "$(wc -c < "$entry" | tr -d ' ')"
-      [ "${entry##*/}" != "package.json" ] || cksum "$entry"
-    fi
-  done | cksum | awk '{print $1}'
-  exit 0
-fi
-if [ "${1:-}" = "-" ]; then
-  shift
-  for file in "$@"; do
-    if [ -f "$file" ]; then cksum "$file"; fi
-    if [ -d "$file" ]; then
-      find "$file" -type f -print | LC_ALL=C sort | while IFS= read -r nested; do
-        printf '%s\n' "$nested"
-        cksum "$nested"
-      done
-    fi
-  done | cksum | awk '{print $1}'
-fi
-exit 0
-"#,
-        )
-        .unwrap();
-    fs::set_permissions(&fake_node, fs::Permissions::from_mode(0o755)).unwrap();
+"#;
+    node_fixture::write(
+        &fake_node,
+        &[
+            metadata,
+            node_fixture::PROCESS_PROBE,
+            managed_npm,
+            node_fixture::YARN_LOCKFILE,
+            node_fixture::YARN_INSTALL,
+        ],
+    );
 
     let fake_manager = fake_bin.join(package_manager);
     fs::write(
