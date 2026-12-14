@@ -3,12 +3,12 @@
 //! Providers own discovery, credentials, configuration identity, and report schemas.
 //! The CLI owns orchestration; terminal code receives only display metadata and updates.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::Result;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 pub struct Metadata {
     pub command: &'static str,
@@ -77,6 +77,34 @@ pub(crate) fn inspection_is_partial(details: &Value) -> bool {
                     .any(|key| bucket[key]["invalid"] == true)
             })
         })
+}
+
+/// Common display fields for transparent agent launches. The executable
+/// key and configuration fields are part of each provider's CLI contract.
+pub(crate) fn command_report<'a>(
+    command: &str,
+    home: &Path,
+    executable_key: &str,
+    executable: &OsStr,
+    args: impl Iterator<Item = &'a OsStr>,
+) -> Value {
+    let mut representation_lossy = home.to_str().is_none() || executable.to_str().is_none();
+    let args = args
+        .map(|arg| {
+            representation_lossy |= arg.to_str().is_none();
+            arg.to_string_lossy()
+        })
+        .collect::<Vec<_>>();
+    json!({
+        "schema_version": 1,
+        "ok": true,
+        "command": command,
+        "dry_run": true,
+        "home": home.to_string_lossy(),
+        (executable_key): executable.to_string_lossy(),
+        "args": args,
+        "representation_lossy": representation_lossy,
+    })
 }
 
 pub struct PreparedLaunch {

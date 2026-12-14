@@ -457,28 +457,21 @@ fn resolve_launch_home_from(
 }
 
 pub fn dry_run_report(home: &Path, args: &[OsString]) -> JsonValue {
-    command_dry_run_report("codex launch", home, args)
+    command_dry_run_report("codex launch", home, &codex_bin(), args)
 }
 
 pub fn resume_dry_run_report(home: &Path, args: &[OsString]) -> JsonValue {
-    command_dry_run_report("codex resume", home, args)
+    command_dry_run_report("codex resume", home, &codex_bin(), args)
 }
 
-fn command_dry_run_report(command: &str, home: &Path, args: &[OsString]) -> JsonValue {
-    let codex_bin = codex_bin();
-    let representation_lossy = home.as_os_str().to_str().is_none()
-        || codex_bin.to_str().is_none()
-        || args.iter().any(|arg| arg.to_str().is_none());
-    json!({
-        "schema_version": 1,
-        "ok": true,
-        "command": command,
-        "dry_run": true,
-        "home": home.display().to_string(),
-        "codex_bin": codex_bin.to_string_lossy(),
-        "args": args.iter().map(|arg| arg.to_string_lossy()).collect::<Vec<_>>(),
-        "representation_lossy": representation_lossy
-    })
+fn command_dry_run_report(command: &str, home: &Path, bin: &OsStr, args: &[OsString]) -> JsonValue {
+    crate::agent_provider::command_report(
+        command,
+        home,
+        "codex_bin",
+        bin,
+        args.iter().map(OsString::as_os_str),
+    )
 }
 
 pub fn configured_codex_home() -> Option<PathBuf> {

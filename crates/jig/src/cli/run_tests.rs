@@ -18,6 +18,22 @@ fn usage_hint_for(args: &[&str]) -> Option<String> {
 }
 
 #[test]
+fn real_agent_commands_reject_json_before_validation_or_home_lookup() {
+    for provider in ["agy", "claude", "codex"] {
+        for (action, input) in [("launch", "./missing-home"), ("resume", "not-a-session-id")] {
+            let cli = Cli::try_parse_from(["jig", "--json", provider, action, input]).unwrap();
+            let error = run_command(cli).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "--json can be used with `jig {provider} {action}` only when --dry-run is present"
+                )
+            );
+        }
+    }
+}
+
+#[test]
 fn template_errors_get_hint() {
     let missing_template_value =
         Cli::try_parse_from(["jig", "adopt", ".", "--template"]).unwrap_err();

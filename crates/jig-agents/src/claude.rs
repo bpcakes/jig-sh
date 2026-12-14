@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -295,24 +295,21 @@ impl Homes {
 }
 
 pub fn dry_run_report(home: &Home, args: &[OsString]) -> Value {
-    command_dry_run_report("claude launch", home, args)
+    command_dry_run_report("claude launch", home, &claude_bin(), args)
 }
 
 pub fn resume_dry_run_report(home: &Home, args: &[OsString]) -> Value {
-    command_dry_run_report("claude resume", home, args)
+    command_dry_run_report("claude resume", home, &claude_bin(), args)
 }
 
-fn command_dry_run_report(command: &str, home: &Home, args: &[OsString]) -> Value {
-    let bin = claude_bin();
-    json!({
-        "schema_version": 1,
-        "ok": true,
-        "command": command,
-        "dry_run": true,
-        "home": home.path.to_string_lossy(),
-        "config_dir": if home.default_config { None } else { Some(home.path.to_string_lossy()) },
-        "claude_bin": bin.to_string_lossy(),
-        "args": args.iter().map(|arg| arg.to_string_lossy()).collect::<Vec<_>>(),
-        "representation_lossy": home.path.to_str().is_none() || bin.to_str().is_none() || args.iter().any(|arg| arg.to_str().is_none()),
-    })
+fn command_dry_run_report(command: &str, home: &Home, bin: &OsStr, args: &[OsString]) -> Value {
+    let mut report = crate::agent_provider::command_report(
+        command,
+        &home.path,
+        "claude_bin",
+        bin,
+        args.iter().map(OsString::as_os_str),
+    );
+    report["config_dir"] = json!((!home.default_config).then(|| home.path.to_string_lossy()));
+    report
 }

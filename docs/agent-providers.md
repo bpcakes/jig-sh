@@ -1,8 +1,8 @@
 # Agent providers
 
 Antigravity, Claude, and Codex implement the internal `AgentProvider` interface in
-`crates/jig-agents/src/agent_provider.rs`. Their CLI parsers dispatch homes and
-launch requests to `crates/jig/src/cli/agent_run.rs`. The common workflow checks usage
+`crates/jig-agents/src/agent_provider.rs`. Their CLI parsers dispatch homes, launch,
+and resume requests to `crates/jig/src/cli/agent_run.rs`. The common workflow checks usage
 support and JSON/launch combinations, supervises inspection, builds the picker,
 revalidates the selected configuration, emits dry runs, and executes prepared
 commands through the transparent child launcher.
@@ -38,8 +38,12 @@ the CLI owns the process-wide signal supervision around it. Other providers do
 not need a dummy implementation. Codex asks each home's app-server for the
 thread; Claude looks for the transcript file in each home's `projects`
 directory. Antigravity checks both current and legacy conversation filenames under its CLI state directory. All three resume automatically only when exactly one home matches and
-lookup coverage was complete. Each provider's CLI keeps its resume argument
-construction and calls its provider's session-ID validation.
+lookup coverage was complete. Each CLI adapter supplies its native session selector,
+validation, and progress messages through `ResumeProvider`. The shared
+[resume runner](../crates/jig/src/cli/agent_run/resume.rs) validates the request
+before resolving an explicit home or supervising lookup. It passes the native
+selector and normalized session ID ahead of forwarded arguments and retains the
+provider's prepared command and launch checks.
 
 ## Identity and lifetime rules
 

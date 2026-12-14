@@ -56,8 +56,13 @@ impl AgentProvider for Claude {
         }
         Ok(PreparedLaunch {
             launch_check: None,
+            report: super::command_dry_run_report(
+                "claude launch",
+                home,
+                command.get_program(),
+                args,
+            ),
             command,
-            report: super::dry_run_report(home, args),
             error_context: "Failed to launch Claude; install claude or set JIG_CLAUDE_BIN".into(),
         })
     }

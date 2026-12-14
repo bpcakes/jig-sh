@@ -1,11 +1,9 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use clap::Subcommand;
-use jig_agents::agent_provider::{AgentProvider, SessionProvider};
-use jig_agents::agy::{Agy, normalize_session_id};
-use jig_execution::progress::CliProgress;
+use jig_agents::agy::Agy;
 
 use super::agent_run;
 mod render;
@@ -75,36 +73,29 @@ pub(super) fn run(command: AgyCommand, json: bool) -> Result<()> {
             home,
             dry_run,
             args,
-        } => {
-            if json && !dry_run {
-                bail!("--json can be used with `jig agy resume` only when --dry-run is present");
-            }
-            let session = normalize_session_id(&session)?;
-            jig_agents::agy::validate_resume_args(&args)?;
-            let home = match home {
-                Some(path) => Agy.resolve(&path)?,
-                None => {
-                    let progress = if json {
-                        CliProgress::disabled("agy resume")
-                    } else {
-                        CliProgress::new("agy resume")
-                    };
-                    progress.header("find the Antigravity home containing the conversation");
-                    let result = super::home_picker::supervise(|cancelled| {
-                        Agy.resolve_session(&session, &cancelled, &mut |i, n| {
-                            progress.step("inspect homes", format!("{i}/{n}"))
-                        })
-                    });
-                    let home = progress.log_blocked_on_err(result)?;
-                    progress.done("found the conversation's home");
-                    home
-                }
-            };
-            let mut native_args = vec![OsString::from("--conversation"), session.into()];
-            native_args.extend(args);
-            let mut prepared = Agy.prepare(&home, &native_args)?;
-            prepared.report["command"] = "agy resume".into();
-            agent_run::finish::<Agy>(prepared, dry_run, json, render::command)
-        }
+        } => agent_run::resume(
+            &Agy,
+            &session,
+            home.as_deref(),
+            args,
+            dry_run,
+            json,
+            render::command,
+        ),
+    }
+}
+
+impl agent_run::ResumeProvider for Agy {
+    const COMMAND: &'static str = "agy resume";
+    const SELECTOR: &'static str = "--conversation";
+    const SEARCHING: &'static str = "find the Antigravity home containing the conversation";
+    const FOUND: &'static str = "found the conversation's home";
+    const START_FAILURE: &'static str = super::home_picker::START_FAILURE;
+    const RETIREMENT_FAILURE: &'static str = super::home_picker::RETIREMENT_FAILURE;
+
+    fn validate_session(session: &str, args: &[OsString]) -> Result<String> {
+        let session = jig_agents::agy::normalize_session_id(session)?;
+        jig_agents::agy::validate_resume_args(args)?;
+        Ok(session)
     }
 }
