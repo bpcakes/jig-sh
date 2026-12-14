@@ -15,6 +15,7 @@
 - `src/source_identity.rs` and `src/source_identity/`: Git-backed source snapshots, worktree fingerprints, and comparison scopes.
 - `src/file_budget.rs` and `src/file_budget/`: the native `repo:file-budget` runner, shared by `jig check` and bootstrap's file-budget lifecycle.
 - `src/shell.rs`: shell quoting and the optional-Cargo command wrapper shared with bootstrap.
+- [src/path.rs](src/path.rs) validates repository paths and reexports [entry identity checks](src/path/identity.rs) and [atomic file and symlink publication](src/path/publication.rs).
 
 ## Edit here for X
 
