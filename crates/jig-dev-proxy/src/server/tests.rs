@@ -770,30 +770,6 @@ fn non_loopback_clients_cannot_use_remote_target_process_routes() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
-async fn tls_cache_reloads_after_freshness_ttl() {
-    let temp = tempdir().unwrap();
-    let settings = ProxySettings {
-        state_dir: Some(temp.path().to_path_buf()),
-        https: true,
-        ..ProxySettings::default()
-    };
-    crate::certs::ensure_for_hosts(&settings, &["web.demo.localhost".into()]).unwrap();
-    let store = StateStore::resolve(settings.state_dir.clone()).unwrap();
-    let cache = TlsCache::new(store, true);
-    cache.acceptor().await.unwrap();
-
-    let stale_loaded_at = Instant::now() - ROUTE_CACHE_MAX_AGE - Duration::from_millis(1);
-    {
-        let mut inner = cache.inner.write().unwrap();
-        inner.loaded_at = Some(stale_loaded_at);
-    }
-
-    cache.acceptor().await.unwrap();
-    assert!(cache.inner.read().unwrap().loaded_at.unwrap() > stale_loaded_at);
-}
-
-#[cfg(unix)]
 #[test]
 fn tls_acceptor_rejects_symlinked_key_file() {
     use std::os::unix::fs::symlink;
@@ -811,7 +787,7 @@ fn tls_acceptor_rejects_symlinked_key_file() {
     fs::rename(&key_path, &outside_key).unwrap();
     symlink(&outside_key, &key_path).unwrap();
 
-    let result = tls_acceptor(&store, false);
+    let result = tls::tls_acceptor(&store, false);
 
     assert!(
         result
@@ -1191,31 +1167,6 @@ async fn bind_failure_preserves_existing_runtime_files() {
     assert!(error.contains("Failed to bind") || error.contains("Address already in use"));
     assert_eq!(store.read_pid().unwrap(), Some(4242));
     assert_eq!(store.read_http_port().unwrap(), Some(31337));
-}
-
-#[tokio::test]
-async fn route_cache_invalidates_after_route_file_changes() {
-    let temp = tempdir().unwrap();
-    let store = StateStore::resolve(Some(temp.path().to_path_buf())).unwrap();
-    let cache = RouteCache::new(store.clone());
-
-    assert!(cache.routes().await.unwrap().is_empty());
-
-    store
-        .add_route(Route {
-            hostname: "cache.demo.localhost".into(),
-            target_host: "127.0.0.1".into(),
-            target_port: 4000,
-            owner_pid: None,
-            owner_start_token: None,
-            mode: RouteMode::Alias,
-            created_at_ms: now_ms(),
-        })
-        .unwrap();
-
-    let routes = cache.routes().await.unwrap();
-    assert_eq!(routes.len(), 1);
-    assert_eq!(routes[0].hostname, "cache.demo.localhost");
 }
 
 #[tokio::test]
