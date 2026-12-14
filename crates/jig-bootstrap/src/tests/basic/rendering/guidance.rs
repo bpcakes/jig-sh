@@ -86,10 +86,7 @@ runner = { kind = "command", command = "budget_check_command" }
     let without_root_files = temp.path().join("minimal-without-root-files");
     let output = run_init(InitOpts {
         defaults: false,
-        answers: AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_from_file(answers_file),
         ..options::init_from(without_root_files.clone(), template.path())
     })
     .unwrap();
@@ -181,10 +178,7 @@ runner = { kind = "command", command = "budget_check_command" }
 
     let output = run_init(InitOpts {
         defaults: false,
-        answers: AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_from_file(answers_file),
         ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
@@ -298,10 +292,7 @@ fn initial_notes_cover_review_and_available_checks_in_scaffold_readmes() {
     let no_policy = scaffold(
         "no-policy",
         ScaffoldPreset::RustReact,
-        AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        options::answers_from_file(answers_file),
     );
     let rust_only = scaffold(
         "rust-only",

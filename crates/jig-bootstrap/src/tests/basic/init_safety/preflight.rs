@@ -223,29 +223,24 @@ fn init_rejects_portable_scaffold_output_collisions_before_any_repository_write(
     let temp = tempdir().unwrap();
     let template = materialize_template_worktree();
 
-    let app = |name: &str, dir: &str| FrontendApp {
-        name: name.into(),
-        dir: dir.into(),
-        coverage_threshold: 80,
-        kind: "vite".into(),
-        role: "spa".into(),
-    };
-
     for force in [false, true] {
         for (case_name, frontend_apps, expected_paths) in [
             (
                 "scaffold-file-ancestor",
-                vec![app("client", "package.json")],
+                vec![options::vite_spa("client", "package.json")],
                 ["package.json", "package.json/.gitignore"],
             ),
             (
                 "template-file-ancestor",
-                vec![app("client", "scripts/jig")],
+                vec![options::vite_spa("client", "scripts/jig")],
                 ["scripts/jig", "scripts/jig/.gitignore"],
             ),
             (
                 "case-folded-frontends",
-                vec![app("first", "Web"), app("second", "web")],
+                vec![
+                    options::vite_spa("first", "Web"),
+                    options::vite_spa("second", "web"),
+                ],
                 ["Web/", "web/"],
             ),
         ] {
@@ -254,21 +249,12 @@ fn init_rejects_portable_scaffold_output_collisions_before_any_repository_write(
             let outside = temp.path().join(format!("outside-{case_name}-{force}"));
             fs::write(&outside, "outside sentinel\n").unwrap();
 
-            let error = run_init(InitOpts {
-                scaffold: ScaffoldOpts {
-                    preset: Some(ScaffoldPreset::RustReact),
-                    db: Some(ScaffoldDb::None),
-                    ..ScaffoldOpts::default()
-                },
+            let error = run_init(collision_options(
+                destination.clone(),
+                template.path(),
                 force,
-                defaults: false,
-                answers: AnswerOpts {
-                    repo_name: Some("demo".into()),
-                    frontend_apps,
-                    ..AnswerOpts::default()
-                },
-                ..options::init_from(destination.clone(), template.path())
-            })
+                frontend_apps,
+            ))
             .unwrap_err()
             .to_string();
 

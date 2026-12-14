@@ -6,44 +6,30 @@ fn init_rolls_back_new_destination_after_planned_output_collision() {
     let temp = tempdir().unwrap();
     let template = materialize_template_worktree();
 
-    let app = |name: &str, dir: &str| FrontendApp {
-        name: name.into(),
-        dir: dir.into(),
-        coverage_threshold: 80,
-        kind: "vite".into(),
-        role: "spa".into(),
-    };
-
     for force in [false, true] {
         for (case_name, frontend_apps) in [
             (
                 "internal-case-folded-frontends",
-                vec![app("first", "Web"), app("second", "web")],
+                vec![
+                    options::vite_spa("first", "Web"),
+                    options::vite_spa("second", "web"),
+                ],
             ),
             (
                 "managed-scaffold-ancestor",
-                vec![app("client", "scripts/jig")],
+                vec![options::vite_spa("client", "scripts/jig")],
             ),
         ] {
             let created_ancestor = temp.path().join(format!("{case_name}-{force}"));
             let destination = created_ancestor.join("nested/new-repo");
             assert!(!destination.exists());
 
-            let error = run_init(InitOpts {
-                scaffold: ScaffoldOpts {
-                    preset: Some(ScaffoldPreset::RustReact),
-                    db: Some(ScaffoldDb::None),
-                    ..ScaffoldOpts::default()
-                },
+            let error = run_init(collision_options(
+                destination.clone(),
+                template.path(),
                 force,
-                defaults: false,
-                answers: AnswerOpts {
-                    repo_name: Some("demo".into()),
-                    frontend_apps,
-                    ..AnswerOpts::default()
-                },
-                ..options::init_from(destination.clone(), template.path())
-            })
+                frontend_apps,
+            ))
             .unwrap_err()
             .to_string();
 

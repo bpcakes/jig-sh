@@ -6,7 +6,7 @@ use crate::test_env::{EnvVarGuard, lock_env};
 mod adopt_fixture;
 mod adoption_fixture;
 mod options;
-use adopt_fixture::{run_adopt, write_test_crate_guide};
+use adopt_fixture::{adopt_with_unreleased_build, run_adopt, write_test_crate_guide};
 use adoption_fixture::{adopt_repo_for_test, downgrade_to_contract_eight};
 
 const CURRENT_GENERATED_LAUNCHER_TEMPLATE: &str =

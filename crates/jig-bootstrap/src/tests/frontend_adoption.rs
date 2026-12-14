@@ -1,14 +1,6 @@
 use super::*;
 
-fn vite_spa(name: &str, dir: &str) -> FrontendApp {
-    FrontendApp {
-        name: name.into(),
-        dir: dir.into(),
-        coverage_threshold: 80,
-        kind: "vite".into(),
-        role: "spa".into(),
-    }
-}
+use options::vite_spa;
 
 fn init_with_web_answers(repo: &Path, template: &Path, answers: AnswerOpts) -> Result<InitReport> {
     run_init(InitOpts {

@@ -110,10 +110,7 @@ rust_migration_dir = "migrations"
 
     run_adopt(AdoptOpts {
         defaults: false,
-        answers: AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_from_file(answers_file),
         ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
@@ -144,10 +141,7 @@ sqlx_enabled = false
 
     run_adopt(AdoptOpts {
         defaults: false,
-        answers: AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_from_file(answers_file),
         ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
@@ -175,10 +169,7 @@ schema_dump_enabled = false
 
     run_adopt(AdoptOpts {
         defaults: false,
-        answers: AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_from_file(answers_file),
         ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
@@ -206,10 +197,7 @@ schema_dump_enabled = true
 
     let error = run_adopt(AdoptOpts {
         defaults: false,
-        answers: AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_from_file(answers_file),
         ..options::adopt_from(repo, template.path())
     })
     .unwrap_err()

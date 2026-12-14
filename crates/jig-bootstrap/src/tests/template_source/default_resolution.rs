@@ -134,13 +134,7 @@ fn run_adopt_uses_embedded_template_for_unreleased_build_policy() {
     let repo = temp.path().join("repo");
     write_test_crate_guide(&repo);
 
-    with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
-        run_adopt(AdoptOpts {
-            answers: options::answers_without_sqlx("demo"),
-            ..options::adopt(repo.clone())
-        })
-        .unwrap()
-    });
+    adopt_with_unreleased_build(repo.clone()).unwrap();
 
     let answers = read_answers_toml(&repo.join(".jig.toml")).unwrap();
     assert_eq!(

@@ -7,13 +7,7 @@ fn launcher_only_update_repairs_only_owned_runtime_scripts() {
     let repo = temp.path().join("repo");
     write_test_crate_guide(&repo);
 
-    with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
-        run_adopt(AdoptOpts {
-            answers: options::answers_without_sqlx("demo"),
-            ..options::adopt(repo.clone())
-        })
-        .unwrap()
-    });
+    adopt_with_unreleased_build(repo.clone()).unwrap();
 
     let answers_path = repo.join(".jig.toml");
     let answers = fs::read_to_string(&answers_path).unwrap().replace(
@@ -65,11 +59,7 @@ fn launcher_only_update_repairs_only_owned_runtime_scripts() {
         .map(|path| (path.clone(), fs::read(repo.join(path)).unwrap()))
         .collect::<BTreeMap<_, _>>();
 
-    let output = run_update(UpdateOpts {
-        launcher_only: true,
-        ..options::forced_update(repo.clone())
-    })
-    .unwrap();
+    let output = run_update(forced_launcher_repair(repo.clone())).unwrap();
 
     assert_eq!(output["render_mode"], "launcher-only");
     assert!(
@@ -101,11 +91,7 @@ fn launcher_only_update_repairs_only_owned_runtime_scripts() {
         .iter()
         .map(|path| (path.clone(), fs::read(repo.join(path)).unwrap()))
         .collect::<BTreeMap<_, _>>();
-    run_update(UpdateOpts {
-        launcher_only: true,
-        ..options::forced_update(repo.clone())
-    })
-    .unwrap();
+    run_update(forced_launcher_repair(repo.clone())).unwrap();
     for (path, contents) in after_first_repair {
         assert_eq!(fs::read(repo.join(&path)).unwrap(), contents, "{path:?}");
     }
@@ -118,13 +104,7 @@ fn launcher_only_update_preserves_every_file_when_force_is_required() {
     let repo = temp.path().join("repo");
     write_test_crate_guide(&repo);
 
-    with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
-        run_adopt(AdoptOpts {
-            answers: options::answers_without_sqlx("demo"),
-            ..options::adopt(repo.clone())
-        })
-        .unwrap()
-    });
+    adopt_with_unreleased_build(repo.clone()).unwrap();
     fs::write(repo.join("scripts/jig"), "# locally modified launcher\n").unwrap();
     let before = fs::read(repo.join("scripts/jig")).unwrap();
 
@@ -149,13 +129,7 @@ fn launcher_only_update_explains_minimal_footprint_mismatch() {
     let repo = temp.path().join("repo");
     write_test_crate_guide(&repo);
 
-    with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
-        run_adopt(AdoptOpts {
-            answers: options::answers_without_sqlx("demo"),
-            ..options::adopt(repo.clone())
-        })
-        .unwrap()
-    });
+    adopt_with_unreleased_build(repo.clone()).unwrap();
     let answers_path = repo.join(".jig.toml");
     let answers = fs::read_to_string(&answers_path).unwrap().replace(
         "harness_footprint = \"full\"",
@@ -171,12 +145,9 @@ fn launcher_only_update_explains_minimal_footprint_mismatch() {
     )
     .unwrap();
 
-    let error = run_update(UpdateOpts {
-        launcher_only: true,
-        ..options::forced_update(repo)
-    })
-    .unwrap_err()
-    .to_string();
+    let error = run_update(forced_launcher_repair(repo))
+        .unwrap_err()
+        .to_string();
 
     assert!(error.contains("harness_footprint = \"minimal\""), "{error}");
     assert!(error.contains("do not manage scripts/jig"), "{error}");
@@ -194,13 +165,7 @@ fn launcher_only_update_rejects_missing_source_before_mutating_scripts() {
     let repo = temp.path().join("repo");
     write_test_crate_guide(&repo);
 
-    with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
-        run_adopt(AdoptOpts {
-            answers: options::answers_without_sqlx("demo"),
-            ..options::adopt(repo.clone())
-        })
-        .unwrap()
-    });
+    adopt_with_unreleased_build(repo.clone()).unwrap();
     let answers_path = repo.join(".jig.toml");
     let mut answers = read_answers_toml(&answers_path).unwrap();
     answers.insert("_src_path".into(), TomlValue::String(String::new()));
@@ -208,12 +173,9 @@ fn launcher_only_update_rejects_missing_source_before_mutating_scripts() {
     let launcher_before = fs::read(repo.join("scripts/jig")).unwrap();
     let installer_before = fs::read(repo.join("scripts/install-jig.sh")).unwrap();
 
-    let error = run_update(UpdateOpts {
-        launcher_only: true,
-        ..options::forced_update(repo.clone())
-    })
-    .unwrap_err()
-    .to_string();
+    let error = run_update(forced_launcher_repair(repo.clone()))
+        .unwrap_err()
+        .to_string();
 
     assert!(error.contains("non-empty _src_path"), "{error}");
     assert!(!error.contains("Failed to seed"), "{error}");
@@ -231,13 +193,7 @@ fn launcher_only_update_rolls_back_scripts_when_runtime_seeding_fails() {
     let repo = temp.path().join("repo");
     write_test_crate_guide(&repo);
 
-    with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
-        run_adopt(AdoptOpts {
-            answers: options::answers_without_sqlx("demo"),
-            ..options::adopt(repo.clone())
-        })
-        .unwrap()
-    });
+    adopt_with_unreleased_build(repo.clone()).unwrap();
     fs::write(
         repo.join("scripts/jig"),
         "#!/bin/sh\nJIG_VERSION=\"0.2.0-beta.1\"\n",
@@ -252,12 +208,9 @@ fn launcher_only_update_rolls_back_scripts_when_runtime_seeding_fails() {
     let installer_before = fs::read(repo.join("scripts/install-jig.sh")).unwrap();
     let _seed_failure = EnvVarGuard::set(TEST_FAIL_LAUNCHER_REPAIR_SEED_ENV, "1");
 
-    let error = run_update(UpdateOpts {
-        launcher_only: true,
-        ..options::forced_update(repo.clone())
-    })
-    .unwrap_err()
-    .to_string();
+    let error = run_update(forced_launcher_repair(repo.clone()))
+        .unwrap_err()
+        .to_string();
 
     assert!(
         error.contains("injected launcher repair seed failure"),
@@ -277,13 +230,7 @@ fn launcher_only_update_without_manifest_accepts_only_recognizable_legacy_script
     let repo = temp.path().join("repo");
     write_test_crate_guide(&repo);
 
-    with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
-        run_adopt(AdoptOpts {
-            answers: options::answers_without_sqlx("demo"),
-            ..options::adopt(repo.clone())
-        })
-        .unwrap()
-    });
+    adopt_with_unreleased_build(repo.clone()).unwrap();
 
     let answers_path = repo.join(".jig.toml");
     let answers = fs::read_to_string(&answers_path).unwrap().replace(
@@ -310,12 +257,9 @@ fn launcher_only_update_without_manifest_accepts_only_recognizable_legacy_script
         "#!/usr/bin/env bash\n# project-owned\n",
     )
     .unwrap();
-    let error = run_update(UpdateOpts {
-        launcher_only: true,
-        ..options::forced_update(repo.clone())
-    })
-    .unwrap_err()
-    .to_string();
+    let error = run_update(forced_launcher_repair(repo.clone()))
+        .unwrap_err()
+        .to_string();
     assert!(error.contains("not a recognizable generated Jig launcher/installer pair"));
     assert_eq!(
         fs::read_to_string(repo.join("scripts/jig")).unwrap(),
@@ -332,12 +276,9 @@ fn launcher_only_update_without_manifest_accepts_only_recognizable_legacy_script
         "#!/usr/bin/env bash\nANSWERS_FILE=\"$ROOT_DIR/.jig.toml\"\nassert_exact_version() { :; }\n",
     )
     .unwrap();
-    let error = run_update(UpdateOpts {
-        launcher_only: true,
-        ..options::forced_update(repo.clone())
-    })
-    .unwrap_err()
-    .to_string();
+    let error = run_update(forced_launcher_repair(repo.clone()))
+        .unwrap_err()
+        .to_string();
     assert!(error.contains("not a recognizable generated Jig launcher/installer pair"));
 
     #[cfg(unix)]
@@ -353,12 +294,9 @@ fn launcher_only_update_without_manifest_accepts_only_recognizable_legacy_script
         fs::remove_file(repo.join("scripts/install-jig.sh")).unwrap();
         symlink(&external_installer, repo.join("scripts/install-jig.sh")).unwrap();
 
-        let error = run_update(UpdateOpts {
-            launcher_only: true,
-            ..options::forced_update(repo.clone())
-        })
-        .unwrap_err()
-        .to_string();
+        let error = run_update(forced_launcher_repair(repo.clone()))
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("expected a regular generated file"));
         assert!(repo.join("scripts/install-jig.sh").is_symlink());
         assert!(external_installer.exists());
@@ -400,11 +338,7 @@ printf '%s\n' "$BIN_PATH"
     )
     .unwrap();
 
-    let output = run_update(UpdateOpts {
-        launcher_only: true,
-        ..options::forced_update(repo.clone())
-    })
-    .unwrap();
+    let output = run_update(forced_launcher_repair(repo.clone())).unwrap();
 
     assert_eq!(output["render_mode"], "launcher-only");
     assert!(!manifest_path.exists());
@@ -419,11 +353,7 @@ printf '%s\n' "$BIN_PATH"
         3
     );
 
-    run_update(UpdateOpts {
-        launcher_only: true,
-        ..options::forced_update(repo.clone())
-    })
-    .unwrap();
+    run_update(forced_launcher_repair(repo.clone())).unwrap();
 
     let error = run_update(options::forced_update(repo.clone()))
         .unwrap_err()

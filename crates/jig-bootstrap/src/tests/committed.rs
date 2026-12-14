@@ -35,13 +35,7 @@ fn update_allows_embedded_source_to_switch_to_committed_checkout() {
     let template = materialize_template_git_worktree();
     commit_template_root_guide(template.path(), "# Checkout Marker\n", "template update");
 
-    with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
-        run_adopt(AdoptOpts {
-            answers: options::answers_without_sqlx("demo"),
-            ..options::adopt(repo.clone())
-        })
-        .unwrap();
-    });
+    adopt_with_unreleased_build(repo.clone()).unwrap();
 
     run_update(UpdateOpts {
         template: Some(template.path().display().to_string()),

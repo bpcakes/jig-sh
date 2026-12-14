@@ -1,5 +1,13 @@
 use super::*;
 
+fn forced_preview(path: PathBuf, template: &Path) -> AdoptOpts {
+    AdoptOpts {
+        force: true,
+        write: false,
+        ..options::adopt_from(path, template)
+    }
+}
+
 #[test]
 fn adopt_rejects_malformed_existing_vault_policy() {
     let _guard = lock_env();
@@ -32,13 +40,9 @@ allow_global = "false"
     )
     .unwrap();
 
-    let error = run_adopt(AdoptOpts {
-        force: true,
-        write: false,
-        ..options::adopt_from(repo.clone(), template.path())
-    })
-    .unwrap_err()
-    .to_string();
+    let error = run_adopt(forced_preview(repo.clone(), template.path()))
+        .unwrap_err()
+        .to_string();
 
     assert!(error.contains("[vault].allow_global"));
     assert!(error.contains("must be a boolean"));
@@ -66,13 +70,9 @@ scope = 123
     )
     .unwrap();
 
-    let error = run_adopt(AdoptOpts {
-        force: true,
-        write: false,
-        ..options::adopt_from(repo.clone(), template.path())
-    })
-    .unwrap_err()
-    .to_string();
+    let error = run_adopt(forced_preview(repo.clone(), template.path()))
+        .unwrap_err()
+        .to_string();
 
     assert!(error.contains("[vault].scope"));
     assert!(error.contains("must be a string"));
@@ -102,13 +102,9 @@ unexpected = true
     )
     .unwrap();
 
-    let error = run_adopt(AdoptOpts {
-        force: true,
-        write: false,
-        ..options::adopt_from(repo, template.path())
-    })
-    .unwrap_err()
-    .to_string();
+    let error = run_adopt(forced_preview(repo, template.path()))
+        .unwrap_err()
+        .to_string();
 
     assert!(error.contains("Unknown [vault].unexpected"));
 }
@@ -156,12 +152,7 @@ frontend_apps = []
     )
     .unwrap();
 
-    let output = run_adopt(AdoptOpts {
-        force: true,
-        write: false,
-        ..options::adopt_from(repo, template.path())
-    })
-    .unwrap();
+    let output = run_adopt(forced_preview(repo, template.path())).unwrap();
 
     assert!(output["notes"].as_array().unwrap().iter().any(|note| {
         note.as_str()
@@ -200,13 +191,9 @@ scope = "repo"
     )
     .unwrap();
 
-    let error = run_adopt(AdoptOpts {
-        force: true,
-        write: false,
-        ..options::adopt_from(repo, template.path())
-    })
-    .unwrap_err()
-    .to_string();
+    let error = run_adopt(forced_preview(repo, template.path()))
+        .unwrap_err()
+        .to_string();
 
     assert!(error.contains("[vault].scope_id is required"));
 }

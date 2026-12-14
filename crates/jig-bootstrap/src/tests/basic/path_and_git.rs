@@ -118,10 +118,7 @@ marketplaces = []
 
     run_init(InitOpts {
         defaults: false,
-        answers: AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_from_file(answers_file),
         ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
@@ -148,10 +145,7 @@ fn run_init_preserves_an_authored_repository_from_its_answers_file() {
 
     run_init(InitOpts {
         defaults: false,
-        answers: AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_from_file(answers_file),
         ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
@@ -209,10 +203,7 @@ plugins = []
 
     run_init(InitOpts {
         defaults: false,
-        answers: AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_from_file(answers_file),
         ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();

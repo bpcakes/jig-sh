@@ -136,10 +136,7 @@ fn explicit_sqlx_disable_reaches_review_and_generated_checks() {
             sqlx_enabled: Some(false),
             ..AnswerOpts::default()
         },
-        AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        options::answers_from_file(answers_file),
     ] {
         let output = run_adopt(adopt_opts(&repo, template.path(), answers)).unwrap();
 

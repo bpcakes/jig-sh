@@ -3,13 +3,30 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::{AdoptOpts, AnswerOpts, InitOpts, ScaffoldOpts, UpdateOpts};
+use crate::{AdoptOpts, AnswerOpts, FrontendApp, InitOpts, ScaffoldOpts, UpdateOpts};
 
 pub(super) fn answers_without_sqlx(repo_name: &str) -> AnswerOpts {
     AnswerOpts {
         repo_name: Some(repo_name.into()),
         sqlx_enabled: Some(false),
         ..AnswerOpts::default()
+    }
+}
+
+pub(super) fn answers_from_file(path: PathBuf) -> AnswerOpts {
+    AnswerOpts {
+        answers_file: Some(path),
+        ..AnswerOpts::default()
+    }
+}
+
+pub(super) fn vite_spa(name: &str, dir: &str) -> FrontendApp {
+    FrontendApp {
+        name: name.into(),
+        dir: dir.into(),
+        coverage_threshold: 80,
+        kind: "vite".into(),
+        role: "spa".into(),
     }
 }
 

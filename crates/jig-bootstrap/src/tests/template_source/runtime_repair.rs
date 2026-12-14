@@ -2,6 +2,13 @@ use jig_context::CURRENT_CONTRACT_VERSION;
 
 use super::*;
 
+fn forced_launcher_repair(path: PathBuf) -> UpdateOpts {
+    UpdateOpts {
+        launcher_only: true,
+        ..options::forced_update(path)
+    }
+}
+
 #[test]
 fn pinned_render_rejects_runtime_script_retirement_before_any_mutation() {
     for retired in ["scripts/jig", "scripts/install-jig.sh"] {
@@ -69,13 +76,7 @@ fn full_update_recovers_missing_and_malformed_contract_manifests() {
     let repo = temp.path().join("repo");
     write_test_crate_guide(&repo);
 
-    with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
-        run_adopt(AdoptOpts {
-            answers: options::answers_without_sqlx("demo"),
-            ..options::adopt(repo.clone())
-        })
-        .unwrap()
-    });
+    adopt_with_unreleased_build(repo.clone()).unwrap();
 
     let contract_path = repo.join(".agent/jig-contract.json");
     for damaged_contract in [None, Some("{\n")] {
@@ -182,11 +183,7 @@ fn pinned_recopy_rejects_template_that_would_remove_runtime_pin_support() {
         })
         .unwrap();
 
-        run_update(UpdateOpts {
-            launcher_only: true,
-            ..options::forced_update(repo.clone())
-        })
-        .unwrap();
+        run_update(forced_launcher_repair(repo.clone())).unwrap();
         fs::create_dir_all(repo.join(".jig")).unwrap();
         let pin = repo.join(".jig/runtime-version");
         fs::write(&pin, "0.5.0\n").unwrap();
@@ -350,13 +347,7 @@ fn full_update_upgrades_legacy_contract_and_launcher_together() {
     let repo = temp.path().join("repo");
     write_test_crate_guide(&repo);
 
-    with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
-        run_adopt(AdoptOpts {
-            answers: options::answers_without_sqlx("demo"),
-            ..options::adopt(repo.clone())
-        })
-        .unwrap()
-    });
+    adopt_with_unreleased_build(repo.clone()).unwrap();
 
     let answers_path = repo.join(".jig.toml");
     let answers = fs::read_to_string(&answers_path).unwrap().replace(
@@ -398,13 +389,7 @@ fn embedded_full_update_replaces_current_contract_repair_seed() {
     let repo = temp.path().join("repo");
     write_test_crate_guide(&repo);
 
-    with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
-        run_adopt(AdoptOpts {
-            answers: options::answers_without_sqlx("demo"),
-            ..options::adopt(repo.clone())
-        })
-        .unwrap()
-    });
+    adopt_with_unreleased_build(repo.clone()).unwrap();
 
     let profile = if cfg!(feature = "dev-proxy") {
         RuntimeCacheProfile::Default
@@ -452,13 +437,7 @@ fn embedded_adopt_replaces_current_contract_repair_seed() {
     )
     .unwrap();
 
-    with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
-        run_adopt(AdoptOpts {
-            answers: options::answers_without_sqlx("demo"),
-            ..options::adopt(repo)
-        })
-        .unwrap()
-    });
+    adopt_with_unreleased_build(repo).unwrap();
 
     assert_eq!(
         fs::read_to_string(cache.join(".jig-source-stamp")).unwrap(),

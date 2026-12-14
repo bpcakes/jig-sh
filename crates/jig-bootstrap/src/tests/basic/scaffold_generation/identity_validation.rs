@@ -217,10 +217,7 @@ fn run_init_rejects_conflicting_backend_identity_before_destination_writes() {
             db: Some(ScaffoldDb::None),
             ..ScaffoldOpts::default()
         },
-        answers: AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_from_file(answers_file),
         ..options::init(destination.clone())
     })
     .unwrap_err()
@@ -272,10 +269,7 @@ role = "spa"
         },
         template: Some(temp.path().join("missing-template").display().to_string()),
         no_vault: false,
-        answers: AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_from_file(answers_file),
         ..options::init(destination.clone())
     })
     .unwrap_err()

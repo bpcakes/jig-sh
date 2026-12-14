@@ -123,10 +123,7 @@ argv = ["npm", "run", "dev"]
     let error = init_with_web_answers(
         &temp.path().join("repo"),
         template.path(),
-        AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        options::answers_from_file(answers_file),
     )
     .unwrap_err()
     .to_string();
@@ -163,10 +160,7 @@ argv = ["npm", "run", "dev"]
     let error = init_with_web_answers(
         &temp.path().join("repo"),
         template.path(),
-        AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        options::answers_from_file(answers_file),
     )
     .unwrap_err()
     .to_string();
@@ -227,10 +221,7 @@ argv = ["npm", "run", "dev"]
     init_with_web_answers(
         &repo,
         template.path(),
-        AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        options::answers_from_file(answers_file),
     )
     .unwrap();
 
@@ -276,10 +267,7 @@ command = "cargo run -p demo-api"
     let output = init_with_web_answers(
         &repo,
         template.path(),
-        AnswerOpts {
-            answers_file: Some(answers_file),
-            ..AnswerOpts::default()
-        },
+        options::answers_from_file(answers_file),
     )
     .unwrap();
 
