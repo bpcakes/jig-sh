@@ -19,6 +19,7 @@ use jig_contract::{
 use jig_execution::{ExecutionCancellation, ExecutionControl, ExecutionObserver};
 use jig_rust::select_cargo_impact_v1;
 
+use crate::affected::{root_contains, root_depth};
 use crate::{RepositoryCatalog, cargo_discovery};
 
 /// Keep one Cargo acquisition per distinct authored component root.
@@ -410,22 +411,6 @@ fn canonical_impacts(mut impacts: Vec<CargoImpactV1>) -> Vec<CargoImpactV1> {
     }
     impacts.sort_by(|left, right| left.component.cmp(&right.component));
     impacts
-}
-
-fn root_contains(root: &str, path: &str) -> bool {
-    root == "."
-        || path == root
-        || path
-            .strip_prefix(root)
-            .is_some_and(|suffix| suffix.starts_with('/'))
-}
-
-fn root_depth(root: &str) -> usize {
-    if root == "." {
-        0
-    } else {
-        root.split('/').count()
-    }
 }
 
 #[cfg(test)]
