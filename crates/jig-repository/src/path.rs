@@ -383,26 +383,7 @@ pub fn write_repository_file_atomic(
     bytes: &[u8],
     expected_leaf: RepositoryFileLeaf,
 ) -> Result<RepositoryFileCommit> {
-    write_repository_file_atomic_with(
-        root,
-        relative,
-        AtomicWriteOptions {
-            expected_leaf,
-            desired_permissions: None,
-            allow_symlink_replacement: false,
-            create_parents: true,
-            temporary_directory: None,
-        },
-        || Ok(()),
-        |temp| {
-            temp.write_all(bytes).with_context(|| {
-                format!(
-                    "Failed to write temporary file for {}",
-                    root.join(relative).display()
-                )
-            })
-        },
-    )
+    FileDestination::Direct(expected_leaf).write_bytes(root, relative, bytes, None, || Ok(()))
 }
 
 pub fn write_repository_file_atomic_guarded(
@@ -411,27 +392,14 @@ pub fn write_repository_file_atomic_guarded(
     bytes: &[u8],
     desired_permissions: Option<fs::Permissions>,
     temporary_directory: &Path,
-    mut validate_boundary: impl FnMut() -> Result<()>,
+    validate_boundary: impl FnMut() -> Result<()>,
 ) -> Result<RepositoryFileCommit> {
-    write_repository_file_atomic_with(
+    FileDestination::Guarded(temporary_directory).write_bytes(
         root,
         relative,
-        AtomicWriteOptions {
-            expected_leaf: RepositoryFileLeaf::Missing,
-            desired_permissions,
-            allow_symlink_replacement: false,
-            create_parents: false,
-            temporary_directory: Some(temporary_directory),
-        },
-        &mut validate_boundary,
-        |temp| {
-            temp.write_all(bytes).with_context(|| {
-                format!(
-                    "Failed to write temporary file for {}",
-                    root.join(relative).display()
-                )
-            })
-        },
+        bytes,
+        desired_permissions,
+        validate_boundary,
     )
 }
 
@@ -440,27 +408,14 @@ pub fn write_repository_file_atomic_staged(
     relative: &Path,
     bytes: &[u8],
     expected_leaf: RepositoryFileLeaf,
-    mut validate_boundary: impl FnMut() -> Result<()>,
+    validate_boundary: impl FnMut() -> Result<()>,
 ) -> Result<RepositoryFileCommit> {
-    write_repository_file_atomic_with(
+    FileDestination::Staged(expected_leaf).write_bytes(
         root,
         relative,
-        AtomicWriteOptions {
-            expected_leaf,
-            desired_permissions: None,
-            allow_symlink_replacement: false,
-            create_parents: false,
-            temporary_directory: None,
-        },
-        &mut validate_boundary,
-        |temp| {
-            temp.write_all(bytes).with_context(|| {
-                format!(
-                    "Failed to write temporary file for {}",
-                    root.join(relative).display()
-                )
-            })
-        },
+        bytes,
+        None,
+        validate_boundary,
     )
 }
 
@@ -471,28 +426,12 @@ pub fn copy_repository_regular_file_atomic_with_permissions(
     permissions: fs::Permissions,
     expected_leaf: RepositoryFileLeaf,
 ) -> Result<RepositoryFileCommit> {
-    write_repository_file_atomic_with(
+    FileDestination::Direct(expected_leaf).copy_rendered(
         root,
         relative,
-        AtomicWriteOptions {
-            expected_leaf,
-            desired_permissions: Some(permissions),
-            allow_symlink_replacement: true,
-            create_parents: true,
-            temporary_directory: None,
-        },
+        source,
+        permissions,
         || Ok(()),
-        |temp| {
-            let mut source = File::open(source)
-                .with_context(|| format!("Failed to open rendered file {}", source.display()))?;
-            std::io::copy(&mut source, temp).with_context(|| {
-                format!(
-                    "Failed to copy rendered file into temporary file for {}",
-                    root.join(relative).display()
-                )
-            })?;
-            Ok(())
-        },
     )
 }
 
@@ -502,30 +441,14 @@ pub fn copy_repository_regular_file_atomic_with_permissions_guarded(
     source: &Path,
     permissions: fs::Permissions,
     temporary_directory: &Path,
-    mut validate_boundary: impl FnMut() -> Result<()>,
+    validate_boundary: impl FnMut() -> Result<()>,
 ) -> Result<RepositoryFileCommit> {
-    write_repository_file_atomic_with(
+    FileDestination::Guarded(temporary_directory).copy_rendered(
         root,
         relative,
-        AtomicWriteOptions {
-            expected_leaf: RepositoryFileLeaf::Missing,
-            desired_permissions: Some(permissions),
-            allow_symlink_replacement: true,
-            create_parents: false,
-            temporary_directory: Some(temporary_directory),
-        },
-        &mut validate_boundary,
-        |temp| {
-            let mut source = File::open(source)
-                .with_context(|| format!("Failed to open rendered file {}", source.display()))?;
-            std::io::copy(&mut source, temp).with_context(|| {
-                format!(
-                    "Failed to copy rendered file into temporary file for {}",
-                    root.join(relative).display()
-                )
-            })?;
-            Ok(())
-        },
+        source,
+        permissions,
+        validate_boundary,
     )
 }
 
@@ -535,30 +458,14 @@ pub fn copy_repository_regular_file_atomic_with_permissions_staged(
     source: &Path,
     permissions: fs::Permissions,
     expected_leaf: RepositoryFileLeaf,
-    mut validate_boundary: impl FnMut() -> Result<()>,
+    validate_boundary: impl FnMut() -> Result<()>,
 ) -> Result<RepositoryFileCommit> {
-    write_repository_file_atomic_with(
+    FileDestination::Staged(expected_leaf).copy_rendered(
         root,
         relative,
-        AtomicWriteOptions {
-            expected_leaf,
-            desired_permissions: Some(permissions),
-            allow_symlink_replacement: true,
-            create_parents: false,
-            temporary_directory: None,
-        },
-        &mut validate_boundary,
-        |temp| {
-            let mut source = File::open(source)
-                .with_context(|| format!("Failed to open rendered file {}", source.display()))?;
-            std::io::copy(&mut source, temp).with_context(|| {
-                format!(
-                    "Failed to copy rendered file into temporary file for {}",
-                    root.join(relative).display()
-                )
-            })?;
-            Ok(())
-        },
+        source,
+        permissions,
+        validate_boundary,
     )
 }
 
@@ -836,136 +743,193 @@ fn create_repository_symlink(
     )
 }
 
-struct AtomicWriteOptions<'a> {
-    expected_leaf: RepositoryFileLeaf,
-    desired_permissions: Option<fs::Permissions>,
-    allow_symlink_replacement: bool,
-    create_parents: bool,
-    temporary_directory: Option<&'a Path>,
+/// Only direct writes create parents. Guarded writes use the caller's staging
+/// directory and may only create a missing file.
+enum FileDestination<'a> {
+    Direct(RepositoryFileLeaf),
+    Guarded(&'a Path),
+    Staged(RepositoryFileLeaf),
 }
 
-fn write_repository_file_atomic_with(
-    root: &Path,
-    relative: &Path,
-    options: AtomicWriteOptions<'_>,
-    mut validate_boundary: impl FnMut() -> Result<()>,
-    write_contents: impl FnOnce(&mut File) -> Result<()>,
-) -> Result<RepositoryFileCommit> {
-    let AtomicWriteOptions {
-        expected_leaf,
-        desired_permissions,
-        allow_symlink_replacement,
-        create_parents,
-        temporary_directory,
-    } = options;
-    if expected_leaf == RepositoryFileLeaf::Symlink && !allow_symlink_replacement {
-        bail!(
-            "Unsafe repository path {}: generated files cannot replace symlinks",
-            relative.display()
-        );
+impl FileDestination<'_> {
+    fn write_bytes(
+        self,
+        root: &Path,
+        relative: &Path,
+        bytes: &[u8],
+        desired_permissions: Option<fs::Permissions>,
+        validate_boundary: impl FnMut() -> Result<()>,
+    ) -> Result<RepositoryFileCommit> {
+        self.publish(
+            root,
+            relative,
+            FilePolicy::Generated(desired_permissions),
+            validate_boundary,
+            |temp, path| {
+                temp.write_all(bytes).with_context(|| {
+                    format!("Failed to write temporary file for {}", path.display())
+                })
+            },
+        )
     }
-    let validate_leaf = || {
-        if allow_symlink_replacement {
-            validate_repository_relative_file_leaf(root, relative)
-        } else {
-            validate_repository_regular_file_leaf(root, relative)
+
+    fn copy_rendered(
+        self,
+        root: &Path,
+        relative: &Path,
+        source: &Path,
+        permissions: fs::Permissions,
+        validate_boundary: impl FnMut() -> Result<()>,
+    ) -> Result<RepositoryFileCommit> {
+        self.publish(
+            root,
+            relative,
+            FilePolicy::Rendered(permissions),
+            validate_boundary,
+            |temp, path| {
+                let mut source = File::open(source).with_context(|| {
+                    format!("Failed to open rendered file {}", source.display())
+                })?;
+                io::copy(&mut source, temp).with_context(|| {
+                    format!(
+                        "Failed to copy rendered file into temporary file for {}",
+                        path.display()
+                    )
+                })?;
+                Ok(())
+            },
+        )
+    }
+
+    fn publish(
+        self,
+        root: &Path,
+        relative: &Path,
+        policy: FilePolicy,
+        mut validate_boundary: impl FnMut() -> Result<()>,
+        write_contents: impl FnOnce(&mut File, &Path) -> Result<()>,
+    ) -> Result<RepositoryFileCommit> {
+        let expected_leaf = match self {
+            Self::Direct(leaf) | Self::Staged(leaf) => leaf,
+            Self::Guarded(_) => RepositoryFileLeaf::Missing,
+        };
+        let (desired_permissions, allow_symlink_replacement) = match policy {
+            FilePolicy::Generated(permissions) => (permissions, false),
+            FilePolicy::Rendered(permissions) => (Some(permissions), true),
+        };
+        if expected_leaf == RepositoryFileLeaf::Symlink && !allow_symlink_replacement {
+            bail!(
+                "Unsafe repository path {}: generated files cannot replace symlinks",
+                relative.display()
+            );
         }
-    };
-    let observed = validate_leaf()?;
-    if observed != expected_leaf {
-        bail!(
-            "Repository file changed before it could be written: {}",
-            root.join(relative).display()
-        );
-    }
-
-    if create_parents {
-        create_repository_parent_directories(root, relative)?;
-    } else {
-        validate_repository_relative_ancestors(root, relative)?;
-    }
-    let observed = validate_leaf()?;
-    if observed != expected_leaf {
-        bail!(
-            "Repository file changed before it could be written: {}",
-            root.join(relative).display()
-        );
-    }
-
-    let path = root.join(relative);
-    let parent = path
-        .parent()
-        .with_context(|| format!("Repository file has no parent: {}", path.display()))?;
-    let existing_permissions = match expected_leaf {
-        RepositoryFileLeaf::Missing | RepositoryFileLeaf::Symlink => None,
-        RepositoryFileLeaf::RegularFile => {
-            let metadata = fs::symlink_metadata(&path)
-                .with_context(|| format!("Failed to stat {}", path.display()))?;
-            if !metadata.is_file() || metadata.file_type().is_symlink() {
+        let validate_leaf = || {
+            if allow_symlink_replacement {
+                validate_repository_relative_file_leaf(root, relative)
+            } else {
+                validate_repository_regular_file_leaf(root, relative)
+            }
+        };
+        let verify_expected_leaf = || -> Result<()> {
+            if validate_leaf()? != expected_leaf {
                 bail!(
                     "Repository file changed before it could be written: {}",
-                    path.display()
+                    root.join(relative).display()
                 );
             }
-            Some(metadata.permissions())
+            Ok(())
+        };
+        verify_expected_leaf()?;
+
+        if matches!(self, Self::Direct(_)) {
+            create_repository_parent_directories(root, relative)?;
+        } else {
+            validate_repository_relative_ancestors(root, relative)?;
         }
-    };
-    let final_permissions = desired_permissions.or(existing_permissions);
+        verify_expected_leaf()?;
 
-    validate_boundary()?;
-    let mut builder = TempFileBuilder::new();
-    builder.prefix(".jig-write-").suffix(".tmp");
-    #[cfg(unix)]
-    if final_permissions.is_none() {
-        use std::os::unix::fs::PermissionsExt;
+        let path = root.join(relative);
+        let parent = path
+            .parent()
+            .with_context(|| format!("Repository file has no parent: {}", path.display()))?;
+        let existing_permissions = match expected_leaf {
+            RepositoryFileLeaf::Missing | RepositoryFileLeaf::Symlink => None,
+            RepositoryFileLeaf::RegularFile => {
+                let metadata = fs::symlink_metadata(&path)
+                    .with_context(|| format!("Failed to stat {}", path.display()))?;
+                if !metadata.is_file() || metadata.file_type().is_symlink() {
+                    bail!(
+                        "Repository file changed before it could be written: {}",
+                        path.display()
+                    );
+                }
+                Some(metadata.permissions())
+            }
+        };
+        let final_permissions = desired_permissions.or(existing_permissions);
 
-        builder.permissions(fs::Permissions::from_mode(0o666));
-    }
-    let mut temp = builder
-        .tempfile_in(temporary_directory.unwrap_or(parent))
-        .with_context(|| format!("Failed to create temporary file in {}", parent.display()))?;
-    if let Some(permissions) = final_permissions {
+        validate_boundary()?;
+        let mut builder = TempFileBuilder::new();
+        builder.prefix(".jig-write-").suffix(".tmp");
+        #[cfg(unix)]
+        if final_permissions.is_none() {
+            use std::os::unix::fs::PermissionsExt;
+
+            builder.permissions(fs::Permissions::from_mode(0o666));
+        }
+        let temporary_directory = match self {
+            Self::Guarded(directory) => directory,
+            Self::Direct(_) | Self::Staged(_) => parent,
+        };
+        let mut temp = builder
+            .tempfile_in(temporary_directory)
+            .with_context(|| format!("Failed to create temporary file in {}", parent.display()))?;
+        if let Some(permissions) = final_permissions {
+            temp.as_file()
+                .set_permissions(permissions)
+                .with_context(|| {
+                    format!("Failed to preserve permissions for {}", path.display())
+                })?;
+        }
+        write_contents(temp.as_file_mut(), &path)?;
         temp.as_file()
-            .set_permissions(permissions)
-            .with_context(|| format!("Failed to preserve permissions for {}", path.display()))?;
+            .sync_all()
+            .with_context(|| format!("Failed to sync temporary file for {}", path.display()))?;
+
+        let fingerprint = repository_file_fingerprint(temp.as_file_mut()).with_context(|| {
+            format!(
+                "Failed to identify completed temporary file for {}",
+                path.display()
+            )
+        })?;
+
+        validate_boundary()?;
+
+        if validate_leaf()? != expected_leaf {
+            bail!(
+                "Repository file changed while it was being written: {}",
+                path.display()
+            );
+        }
+        let published = match expected_leaf {
+            RepositoryFileLeaf::Missing => temp
+                .persist_noclobber(&path)
+                .map_err(|error| error.error)
+                .with_context(|| format!("Failed to create {}", path.display())),
+            RepositoryFileLeaf::RegularFile | RepositoryFileLeaf::Symlink => temp
+                .persist(&path)
+                .map_err(|error| error.error)
+                .with_context(|| format!("Failed to replace {}", path.display())),
+        }?;
+        Ok(fingerprint.into_commit(published))
     }
-    write_contents(temp.as_file_mut())?;
-    temp.as_file()
-        .sync_all()
-        .with_context(|| format!("Failed to sync temporary file for {}", path.display()))?;
+}
 
-    let fingerprint = repository_file_fingerprint(temp.as_file_mut()).with_context(|| {
-        format!(
-            "Failed to identify completed temporary file for {}",
-            path.display()
-        )
-    })?;
-
-    validate_boundary()?;
-
-    if validate_leaf()? != expected_leaf {
-        bail!(
-            "Repository file changed while it was being written: {}",
-            path.display()
-        );
-    }
-    let published = match expected_leaf {
-        RepositoryFileLeaf::Missing => temp
-            .persist_noclobber(&path)
-            .map_err(|error| error.error)
-            .with_context(|| format!("Failed to create {}", path.display())),
-        RepositoryFileLeaf::RegularFile | RepositoryFileLeaf::Symlink => temp
-            .persist(&path)
-            .map_err(|error| error.error)
-            .with_context(|| format!("Failed to replace {}", path.display())),
-    }?;
-    Ok(RepositoryFileCommit {
-        identity: fingerprint.identity,
-        content_length: fingerprint.content_length,
-        content_sha256: fingerprint.content_sha256,
-        permission_identity: fingerprint.permission_identity,
-        handle: Arc::new(published),
-    })
+/// Rendered files carry permissions from the template and can replace a
+/// known symlink. Generated bytes must never replace one.
+enum FilePolicy {
+    Generated(Option<fs::Permissions>),
+    Rendered(fs::Permissions),
 }
 
 struct RepositoryFileFingerprint {
@@ -973,6 +937,18 @@ struct RepositoryFileFingerprint {
     content_length: u64,
     content_sha256: [u8; 32],
     permission_identity: u32,
+}
+
+impl RepositoryFileFingerprint {
+    fn into_commit(self, file: File) -> RepositoryFileCommit {
+        RepositoryFileCommit {
+            identity: self.identity,
+            content_length: self.content_length,
+            content_sha256: self.content_sha256,
+            permission_identity: self.permission_identity,
+            handle: Arc::new(file),
+        }
+    }
 }
 
 fn repository_file_fingerprint(file: &mut File) -> Result<RepositoryFileFingerprint> {
@@ -1028,13 +1004,7 @@ pub fn repository_file_fingerprint_at(path: &Path) -> Result<RepositoryFileCommi
             path.display()
         );
     }
-    Ok(RepositoryFileCommit {
-        identity: fingerprint.identity,
-        content_length: fingerprint.content_length,
-        content_sha256: fingerprint.content_sha256,
-        permission_identity: fingerprint.permission_identity,
-        handle: Arc::new(file),
-    })
+    Ok(fingerprint.into_commit(file))
 }
 
 pub fn repository_file_commits_match(

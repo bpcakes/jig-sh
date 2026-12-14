@@ -408,24 +408,19 @@ fn atomic_repository_write_failure_leaves_the_existing_file_unchanged() {
     let relative = Path::new("managed.txt");
     fs::write(root.path().join(relative), b"user contents\n").unwrap();
 
-    let error = write_repository_file_atomic_with(
-        root.path(),
-        relative,
-        AtomicWriteOptions {
-            expected_leaf: RepositoryFileLeaf::RegularFile,
-            desired_permissions: None,
-            allow_symlink_replacement: false,
-            create_parents: true,
-            temporary_directory: None,
-        },
-        || Ok(()),
-        |temporary: &mut File| {
-            temporary.write_all(b"partial Jig contents\n")?;
-            bail!("injected managed copy failure")
-        },
-    )
-    .unwrap_err()
-    .to_string();
+    let error = FileDestination::Direct(RepositoryFileLeaf::RegularFile)
+        .publish(
+            root.path(),
+            relative,
+            FilePolicy::Generated(None),
+            || Ok(()),
+            |temporary, _| {
+                temporary.write_all(b"partial Jig contents\n")?;
+                bail!("injected managed copy failure")
+            },
+        )
+        .unwrap_err()
+        .to_string();
 
     assert!(error.contains("injected managed copy failure"), "{error}");
     assert_eq!(
@@ -479,6 +474,86 @@ fn atomic_rendered_copy_applies_rendered_permissions() {
             & 0o777,
         0o755
     );
+}
+
+#[test]
+fn guarded_copy_preserves_a_file_created_during_staging() {
+    let root = tempdir().unwrap();
+    let staging = tempdir().unwrap();
+    let source = root.path().join("source");
+    let relative = Path::new("managed.txt");
+    let destination = root.path().join(relative);
+    fs::write(&source, b"rendered").unwrap();
+    let mut checks = 0;
+    let error = copy_repository_regular_file_atomic_with_permissions_guarded(
+        root.path(),
+        relative,
+        &source,
+        fs::metadata(&source).unwrap().permissions(),
+        staging.path(),
+        || {
+            checks += 1;
+            let mut files = fs::read_dir(staging.path())?;
+            if checks == 1 {
+                assert!(files.next().is_none());
+            } else {
+                let temp = files.next().unwrap()?;
+                assert_eq!(fs::read(temp.path())?, b"rendered");
+                fs::write(&destination, b"concurrent")?;
+            }
+            Ok(())
+        },
+    )
+    .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("changed while it was being written"),
+        "{error}"
+    );
+    assert_eq!(checks, 2);
+    assert_eq!(fs::read(destination).unwrap(), b"concurrent");
+    assert_eq!(fs::read_dir(staging.path()).unwrap().count(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn only_a_rendered_copy_can_replace_a_known_symlink() {
+    use std::os::unix::fs::symlink;
+
+    let root = tempdir().unwrap();
+    let source = root.path().join("source");
+    let relative = Path::new("managed.txt");
+    let original = root.path().join("original");
+    fs::write(&source, b"rendered").unwrap();
+    fs::write(&original, b"original").unwrap();
+    symlink(&original, root.path().join(relative)).unwrap();
+
+    let error = write_repository_file_atomic_staged(
+        root.path(),
+        relative,
+        b"generated",
+        RepositoryFileLeaf::Symlink,
+        || Ok(()),
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("cannot replace symlinks"),
+        "{error}"
+    );
+    assert_eq!(fs::read_link(root.path().join(relative)).unwrap(), original);
+
+    copy_repository_regular_file_atomic_with_permissions_staged(
+        root.path(),
+        relative,
+        &source,
+        fs::metadata(&source).unwrap().permissions(),
+        RepositoryFileLeaf::Symlink,
+        || Ok(()),
+    )
+    .unwrap();
+    assert_eq!(fs::read(root.path().join(relative)).unwrap(), b"rendered");
+    assert_eq!(fs::read(original).unwrap(), b"original");
 }
 
 #[cfg(unix)]
