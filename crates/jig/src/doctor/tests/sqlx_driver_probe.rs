@@ -188,35 +188,41 @@ fn sqlx_driver_probe_invokes_shim_safely_and_times_out() {
 fn sqlx_driver_probe_reaps_descendants_on_completion_and_timeout() {
     let temp = tempdir().unwrap();
 
-    let completed_marker = temp.path().join("completed-descendant");
-    let completed = temp.path().join("sqlx-completed");
+    // A newly written executable can take longer to start than the timeout
+    // under test. Exercise both paths through the same SQLx fixture.
+    let executable = temp.path().join("sqlx");
+    let marker = temp.path().join("descendant");
     write_test_executable(
-        &completed,
-        &owned_test_descendant_script(&completed_marker, "exit 0"),
+        &executable,
+        &owned_test_descendant_script(
+            &marker,
+            r#"if [ "$JIG_TEST_SQLX_MODE" = hang ]; then while :; do :; done; fi"#,
+        ),
     );
-    assert_eq!(
-        probe_sqlx_driver_with_timeout(
-            &completed,
+    let probe = |mode: &str, timeout| {
+        let result = probe_sqlx_driver_with_timeout_and_environment(
+            &executable,
             SqlxProbeStyle::Direct,
             SqlxDriver::Sqlite,
-            Duration::from_secs(2),
-        ),
+            timeout,
+            Path::new("/"),
+            &DoctorEnvironment {
+                probe_environment: vec![("JIG_TEST_SQLX_MODE".into(), mode.into())],
+                ..DoctorEnvironment::default()
+            },
+        );
+        let descendant = read_test_process_identity(&marker);
+        assert_test_process_stopped(&descendant);
+        // The next invocation must publish its own PID and start token.
+        fs::remove_file(&marker).unwrap();
+        result
+    };
+
+    assert_eq!(
+        probe("complete", Duration::from_secs(2)),
         SqlxDriverProbe::Compatible
     );
-    let completed_descendant = read_test_process_identity(&completed_marker);
-
-    let timeout_marker = temp.path().join("timeout-descendant");
-    let hanging = temp.path().join("sqlx-timeout-tree");
-    write_test_executable(
-        &hanging,
-        &owned_test_descendant_script(&timeout_marker, "while :; do :; done"),
-    );
-    let timeout_probe = probe_sqlx_driver_with_timeout(
-        &hanging,
-        SqlxProbeStyle::Direct,
-        SqlxDriver::Sqlite,
-        Duration::from_millis(300),
-    );
+    let timeout_probe = probe("hang", Duration::from_millis(300));
     assert!(
         matches!(
             &timeout_probe,
@@ -224,11 +230,6 @@ fn sqlx_driver_probe_reaps_descendants_on_completion_and_timeout() {
         ),
         "unexpected timeout probe result: {timeout_probe:?}"
     );
-    let timeout_descendant = read_test_process_identity(&timeout_marker);
-
-    for descendant in [completed_descendant, timeout_descendant] {
-        assert_test_process_stopped(&descendant);
-    }
 }
 #[cfg(unix)]
 // The scoped signal session must remain active until the explicit finish path
