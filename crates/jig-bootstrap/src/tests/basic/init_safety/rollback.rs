@@ -30,27 +30,19 @@ fn init_rolls_back_new_destination_after_planned_output_collision() {
             assert!(!destination.exists());
 
             let error = run_init(InitOpts {
-                path: destination.clone(),
                 scaffold: ScaffoldOpts {
                     preset: Some(ScaffoldPreset::RustReact),
                     db: Some(ScaffoldDb::None),
-                    frontends: Vec::new(),
-                    frontend_list: Vec::new(),
-                    metrics: None,
-                    jobs: None,
+                    ..ScaffoldOpts::default()
                 },
-                template: Some(template.path().display().to_string()),
-                template_mode: None,
-                vcs_ref: None,
                 force,
                 defaults: false,
-                no_input: true,
-                no_vault: true,
                 answers: AnswerOpts {
                     repo_name: Some("demo".into()),
                     frontend_apps,
                     ..AnswerOpts::default()
                 },
+                ..options::init_from(destination.clone(), template.path())
             })
             .unwrap_err()
             .to_string();

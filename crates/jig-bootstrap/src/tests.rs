@@ -4,7 +4,10 @@ use super::*;
 use crate::test_env::{EnvVarGuard, lock_env};
 
 mod adopt_fixture;
+mod adoption_fixture;
+mod options;
 use adopt_fixture::{run_adopt, write_test_crate_guide};
+use adoption_fixture::{adopt_repo_for_test, downgrade_to_contract_eight};
 
 const CURRENT_GENERATED_LAUNCHER_TEMPLATE: &str =
     include_str!("embedded_template_snapshots/scripts/jig.jinja");
@@ -790,9 +793,6 @@ fn with_test_build_template_pin_policy<T>(
     let _guard = Guard(previous);
     run()
 }
-
-mod adoption_fixture;
-use adoption_fixture::{adopt_repo_for_test, downgrade_to_contract_eight};
 
 fn commit_template_root_guide(template: &Path, contents: &str, message: &str) -> String {
     fs::write(

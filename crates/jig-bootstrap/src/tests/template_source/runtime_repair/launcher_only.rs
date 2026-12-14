@@ -9,22 +9,8 @@ fn launcher_only_update_repairs_only_owned_runtime_scripts() {
 
     with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
         run_adopt(AdoptOpts {
-            components: Default::default(),
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
-            vcs_ref: None,
-            force: false,
-            write: true,
-            minimal: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
-            answers: AnswerOpts {
-                repo_name: Some("demo".into()),
-                sqlx_enabled: Some(false),
-                ..AnswerOpts::default()
-            },
+            answers: options::answers_without_sqlx("demo"),
+            ..options::adopt(repo.clone())
         })
         .unwrap()
     });
@@ -80,16 +66,8 @@ fn launcher_only_update_repairs_only_owned_runtime_scripts() {
         .collect::<BTreeMap<_, _>>();
 
     let output = run_update(UpdateOpts {
-        path: repo.clone(),
-        template: None,
-        template_mode: None,
-        recopy: false,
         launcher_only: true,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(repo.clone())
     })
     .unwrap();
 
@@ -124,16 +102,8 @@ fn launcher_only_update_repairs_only_owned_runtime_scripts() {
         .map(|path| (path.clone(), fs::read(repo.join(path)).unwrap()))
         .collect::<BTreeMap<_, _>>();
     run_update(UpdateOpts {
-        path: repo.clone(),
-        template: None,
-        template_mode: None,
-        recopy: false,
         launcher_only: true,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(repo.clone())
     })
     .unwrap();
     for (path, contents) in after_first_repair {
@@ -150,22 +120,8 @@ fn launcher_only_update_preserves_every_file_when_force_is_required() {
 
     with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
         run_adopt(AdoptOpts {
-            components: Default::default(),
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
-            vcs_ref: None,
-            force: false,
-            write: true,
-            minimal: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
-            answers: AnswerOpts {
-                repo_name: Some("demo".into()),
-                sqlx_enabled: Some(false),
-                ..AnswerOpts::default()
-            },
+            answers: options::answers_without_sqlx("demo"),
+            ..options::adopt(repo.clone())
         })
         .unwrap()
     });
@@ -173,16 +129,8 @@ fn launcher_only_update_preserves_every_file_when_force_is_required() {
     let before = fs::read(repo.join("scripts/jig")).unwrap();
 
     let error = run_update(UpdateOpts {
-        path: repo.clone(),
-        template: None,
-        template_mode: None,
-        recopy: false,
         launcher_only: true,
-        add_openapi_check: false,
-        force: false,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::update(repo.clone())
     })
     .unwrap_err()
     .to_string();
@@ -203,22 +151,8 @@ fn launcher_only_update_explains_minimal_footprint_mismatch() {
 
     with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
         run_adopt(AdoptOpts {
-            components: Default::default(),
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
-            vcs_ref: None,
-            force: false,
-            write: true,
-            minimal: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
-            answers: AnswerOpts {
-                repo_name: Some("demo".into()),
-                sqlx_enabled: Some(false),
-                ..AnswerOpts::default()
-            },
+            answers: options::answers_without_sqlx("demo"),
+            ..options::adopt(repo.clone())
         })
         .unwrap()
     });
@@ -238,16 +172,8 @@ fn launcher_only_update_explains_minimal_footprint_mismatch() {
     .unwrap();
 
     let error = run_update(UpdateOpts {
-        path: repo,
-        template: None,
-        template_mode: None,
-        recopy: false,
         launcher_only: true,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(repo)
     })
     .unwrap_err()
     .to_string();
@@ -270,22 +196,8 @@ fn launcher_only_update_rejects_missing_source_before_mutating_scripts() {
 
     with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
         run_adopt(AdoptOpts {
-            components: Default::default(),
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
-            vcs_ref: None,
-            force: false,
-            write: true,
-            minimal: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
-            answers: AnswerOpts {
-                repo_name: Some("demo".into()),
-                sqlx_enabled: Some(false),
-                ..AnswerOpts::default()
-            },
+            answers: options::answers_without_sqlx("demo"),
+            ..options::adopt(repo.clone())
         })
         .unwrap()
     });
@@ -297,16 +209,8 @@ fn launcher_only_update_rejects_missing_source_before_mutating_scripts() {
     let installer_before = fs::read(repo.join("scripts/install-jig.sh")).unwrap();
 
     let error = run_update(UpdateOpts {
-        path: repo.clone(),
-        template: None,
-        template_mode: None,
-        recopy: false,
         launcher_only: true,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(repo.clone())
     })
     .unwrap_err()
     .to_string();
@@ -329,22 +233,8 @@ fn launcher_only_update_rolls_back_scripts_when_runtime_seeding_fails() {
 
     with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
         run_adopt(AdoptOpts {
-            components: Default::default(),
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
-            vcs_ref: None,
-            force: false,
-            write: true,
-            minimal: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
-            answers: AnswerOpts {
-                repo_name: Some("demo".into()),
-                sqlx_enabled: Some(false),
-                ..AnswerOpts::default()
-            },
+            answers: options::answers_without_sqlx("demo"),
+            ..options::adopt(repo.clone())
         })
         .unwrap()
     });
@@ -363,16 +253,8 @@ fn launcher_only_update_rolls_back_scripts_when_runtime_seeding_fails() {
     let _seed_failure = EnvVarGuard::set(TEST_FAIL_LAUNCHER_REPAIR_SEED_ENV, "1");
 
     let error = run_update(UpdateOpts {
-        path: repo.clone(),
-        template: None,
-        template_mode: None,
-        recopy: false,
         launcher_only: true,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(repo.clone())
     })
     .unwrap_err()
     .to_string();
@@ -397,22 +279,8 @@ fn launcher_only_update_without_manifest_accepts_only_recognizable_legacy_script
 
     with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
         run_adopt(AdoptOpts {
-            components: Default::default(),
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
-            vcs_ref: None,
-            force: false,
-            write: true,
-            minimal: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
-            answers: AnswerOpts {
-                repo_name: Some("demo".into()),
-                sqlx_enabled: Some(false),
-                ..AnswerOpts::default()
-            },
+            answers: options::answers_without_sqlx("demo"),
+            ..options::adopt(repo.clone())
         })
         .unwrap()
     });
@@ -443,16 +311,8 @@ fn launcher_only_update_without_manifest_accepts_only_recognizable_legacy_script
     )
     .unwrap();
     let error = run_update(UpdateOpts {
-        path: repo.clone(),
-        template: None,
-        template_mode: None,
-        recopy: false,
         launcher_only: true,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(repo.clone())
     })
     .unwrap_err()
     .to_string();
@@ -473,16 +333,8 @@ fn launcher_only_update_without_manifest_accepts_only_recognizable_legacy_script
     )
     .unwrap();
     let error = run_update(UpdateOpts {
-        path: repo.clone(),
-        template: None,
-        template_mode: None,
-        recopy: false,
         launcher_only: true,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(repo.clone())
     })
     .unwrap_err()
     .to_string();
@@ -502,16 +354,8 @@ fn launcher_only_update_without_manifest_accepts_only_recognizable_legacy_script
         symlink(&external_installer, repo.join("scripts/install-jig.sh")).unwrap();
 
         let error = run_update(UpdateOpts {
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
-            recopy: false,
             launcher_only: true,
-            add_openapi_check: false,
-            force: true,
-            vcs_ref: None,
-            defaults: true,
-            no_input: true,
+            ..options::forced_update(repo.clone())
         })
         .unwrap_err()
         .to_string();
@@ -557,16 +401,8 @@ printf '%s\n' "$BIN_PATH"
     .unwrap();
 
     let output = run_update(UpdateOpts {
-        path: repo.clone(),
-        template: None,
-        template_mode: None,
-        recopy: false,
         launcher_only: true,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(repo.clone())
     })
     .unwrap();
 
@@ -584,53 +420,21 @@ printf '%s\n' "$BIN_PATH"
     );
 
     run_update(UpdateOpts {
-        path: repo.clone(),
-        template: None,
-        template_mode: None,
-        recopy: false,
         launcher_only: true,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(repo.clone())
     })
     .unwrap();
 
-    let error = run_update(UpdateOpts {
-        path: repo.clone(),
-        template: None,
-        template_mode: None,
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
-    })
-    .unwrap_err()
-    .to_string();
+    let error = run_update(options::forced_update(repo.clone()))
+        .unwrap_err()
+        .to_string();
     assert!(error.contains(managed_paths::MANIFEST_PATH), "{error}");
 
     with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
         run_adopt(AdoptOpts {
-            components: Default::default(),
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
-            vcs_ref: None,
             force: true,
-            write: true,
-            minimal: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
-            answers: AnswerOpts {
-                repo_name: Some("demo".into()),
-                sqlx_enabled: Some(false),
-                ..AnswerOpts::default()
-            },
+            answers: options::answers_without_sqlx("demo"),
+            ..options::adopt(repo.clone())
         })
         .unwrap()
     });
@@ -640,17 +444,5 @@ printf '%s\n' "$BIN_PATH"
         serde_json::from_slice::<serde_json::Value>(&fs::read(&contract_path).unwrap()).unwrap()["contract_version"],
         jig_context::CURRENT_CONTRACT_VERSION
     );
-    run_update(UpdateOpts {
-        path: repo,
-        template: None,
-        template_mode: None,
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
-    })
-    .unwrap();
+    run_update(options::forced_update(repo)).unwrap();
 }

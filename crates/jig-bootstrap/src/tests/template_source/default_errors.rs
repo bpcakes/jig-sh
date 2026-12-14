@@ -31,22 +31,8 @@ exit 0
     let _git_bin = EnvVarGuard::set(jig_git::GIT_BIN_ENV, &git_path);
 
     let error = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo,
-        template: None,
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("demo"),
+        ..options::adopt(repo)
     })
     .unwrap_err()
     .to_string();

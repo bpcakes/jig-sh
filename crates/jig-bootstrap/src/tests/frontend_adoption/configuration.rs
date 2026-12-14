@@ -533,17 +533,7 @@ fn adopt_accepts_npm_frontend_app_and_renders_current_web_and_dev_config() {
     .unwrap();
 
     let output = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("demo".into()),
             backend_language: Some(BackendLanguage::Rust),
@@ -552,6 +542,7 @@ fn adopt_accepts_npm_frontend_app_and_renders_current_web_and_dev_config() {
             frontend_apps: vec![vite_spa("web", "apps/web")],
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 

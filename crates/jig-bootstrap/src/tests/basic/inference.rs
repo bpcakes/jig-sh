@@ -79,18 +79,8 @@ sqlx = { workspace = true }
     .unwrap();
 
     let output = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -151,18 +141,8 @@ edition = "2024"
     fs::write(repo.join("crates/fixtures/src/lib.rs"), "").unwrap();
 
     let output = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -220,22 +200,14 @@ fn adopt_requires_an_explicit_dir_for_ambiguous_sqlx_migration_dirs() {
     .unwrap();
     fs::write(repo.join("migrations/0001_root.sql"), "select 1;\n").unwrap();
     let opts = |write, rust_migration_dir: Option<&str>| AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         write,
-        minimal: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             backend_language: Some(jig_context::backend::BackendLanguage::Rust),
             rust_migration_dir: rust_migration_dir.map(Into::into),
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo.clone(), template.path())
     };
 
     let error = run_adopt(opts(false, None)).unwrap_err().to_string();
@@ -321,18 +293,8 @@ fn adopt_infers_root_frontend_app() {
     .unwrap();
 
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 

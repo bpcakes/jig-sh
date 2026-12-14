@@ -71,22 +71,8 @@ fn full_update_recovers_missing_and_malformed_contract_manifests() {
 
     with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
         run_adopt(AdoptOpts {
-            components: Default::default(),
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
-            vcs_ref: None,
-            force: false,
-            write: true,
-            minimal: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
-            answers: AnswerOpts {
-                repo_name: Some("demo".into()),
-                sqlx_enabled: Some(false),
-                ..AnswerOpts::default()
-            },
+            answers: options::answers_without_sqlx("demo"),
+            ..options::adopt(repo.clone())
         })
         .unwrap()
     });
@@ -98,19 +84,7 @@ fn full_update_recovers_missing_and_malformed_contract_manifests() {
             None => fs::remove_file(&contract_path).unwrap(),
         }
 
-        run_update(UpdateOpts {
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
-            recopy: false,
-            launcher_only: false,
-            add_openapi_check: false,
-            force: true,
-            vcs_ref: None,
-            defaults: true,
-            no_input: true,
-        })
-        .unwrap();
+        run_update(options::forced_update(repo.clone())).unwrap();
 
         let contract: serde_json::Value =
             serde_json::from_slice(&fs::read(&contract_path).unwrap()).unwrap();
@@ -134,22 +108,9 @@ fn pinned_updates_preserve_release_support_without_seeding_source_caches() {
     // before the test-only seed implementation.
     let _seed_failure = EnvVarGuard::set(TEST_FAIL_LAUNCHER_REPAIR_SEED_ENV, "1");
     let adopted = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
         template: Some(EMBEDDED_TEMPLATE_SOURCE.into()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("ExampleProject".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("ExampleProject"),
+        ..options::adopt(repo.clone())
     })
     .unwrap();
     assert_eq!(adopted["warnings"], serde_json::json!([]));
@@ -162,16 +123,9 @@ fn pinned_updates_preserve_release_support_without_seeding_source_caches() {
             fs::write(path, contents).unwrap();
         }
         let updated = run_update(UpdateOpts {
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
             recopy,
             launcher_only,
-            add_openapi_check: false,
-            force: true,
-            vcs_ref: None,
-            defaults: true,
-            no_input: true,
+            ..options::forced_update(repo.clone())
         })
         .unwrap();
         assert_eq!(updated["warnings"], serde_json::json!([]));
@@ -222,36 +176,15 @@ fn pinned_recopy_rejects_template_that_would_remove_runtime_pin_support() {
         git(template.path(), ["commit", "-m", "legacy runtime fixture"]).unwrap();
 
         run_adopt(AdoptOpts {
-            components: Default::default(),
-            path: repo.clone(),
-            template: Some(template.path().display().to_string()),
             template_mode: Some(TemplateMode::Committed),
-            vcs_ref: None,
-            force: false,
-            write: true,
-            minimal: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
-            answers: AnswerOpts {
-                repo_name: Some("ExampleProject".into()),
-                sqlx_enabled: Some(false),
-                ..AnswerOpts::default()
-            },
+            answers: options::answers_without_sqlx("ExampleProject"),
+            ..options::adopt_from(repo.clone(), template.path())
         })
         .unwrap();
 
         run_update(UpdateOpts {
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
-            recopy: false,
             launcher_only: true,
-            add_openapi_check: false,
-            force: true,
-            vcs_ref: None,
-            defaults: true,
-            no_input: true,
+            ..options::forced_update(repo.clone())
         })
         .unwrap();
         fs::create_dir_all(repo.join(".jig")).unwrap();
@@ -261,22 +194,11 @@ fn pinned_recopy_rejects_template_that_would_remove_runtime_pin_support() {
         let installer = fs::read(repo.join("scripts/install-jig.sh")).unwrap();
 
         let preview_error = run_adopt(AdoptOpts {
-            components: Default::default(),
-            path: repo.clone(),
-            template: Some(template.path().display().to_string()),
             template_mode: Some(TemplateMode::Committed),
-            vcs_ref: None,
             force: true,
             write: false,
-            minimal: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
-            answers: AnswerOpts {
-                repo_name: Some("ExampleProject".into()),
-                sqlx_enabled: Some(false),
-                ..AnswerOpts::default()
-            },
+            answers: options::answers_without_sqlx("ExampleProject"),
+            ..options::adopt_from(repo.clone(), template.path())
         })
         .unwrap_err()
         .to_string();
@@ -289,16 +211,8 @@ fn pinned_recopy_rejects_template_that_would_remove_runtime_pin_support() {
         );
 
         let error = run_update(UpdateOpts {
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
             recopy: true,
-            launcher_only: false,
-            add_openapi_check: false,
-            force: true,
-            vcs_ref: None,
-            defaults: true,
-            no_input: true,
+            ..options::forced_update(repo.clone())
         })
         .unwrap_err()
         .to_string();
@@ -353,17 +267,7 @@ fn recopy_renders_committed_pre_v4_template_with_legacy_jig_version() {
     git(template.path(), ["commit", "-m", "pre-v4 template fixture"]).unwrap();
 
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("demo".into()),
             jig_version: Some("0.2.0-beta.1".into()),
@@ -371,20 +275,13 @@ fn recopy_renders_committed_pre_v4_template_with_legacy_jig_version() {
             sqlx_enabled: Some(false),
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
     run_update(UpdateOpts {
-        path: repo.clone(),
-        template: None,
-        template_mode: None,
         recopy: true,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(repo.clone())
     })
     .unwrap();
 
@@ -432,22 +329,9 @@ fn adopt_rejects_current_contract_template_with_legacy_launcher_protocol() {
     .unwrap();
 
     let error = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo,
-        template: Some(template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("demo"),
+        ..options::adopt_from(repo, template.path())
     })
     .unwrap_err()
     .to_string();
@@ -468,22 +352,8 @@ fn full_update_upgrades_legacy_contract_and_launcher_together() {
 
     with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
         run_adopt(AdoptOpts {
-            components: Default::default(),
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
-            vcs_ref: None,
-            force: false,
-            write: true,
-            minimal: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
-            answers: AnswerOpts {
-                repo_name: Some("demo".into()),
-                sqlx_enabled: Some(false),
-                ..AnswerOpts::default()
-            },
+            answers: options::answers_without_sqlx("demo"),
+            ..options::adopt(repo.clone())
         })
         .unwrap()
     });
@@ -505,19 +375,7 @@ fn full_update_upgrades_legacy_contract_and_launcher_together() {
     )
     .unwrap();
 
-    run_update(UpdateOpts {
-        path: repo.clone(),
-        template: None,
-        template_mode: None,
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
-    })
-    .unwrap();
+    run_update(options::forced_update(repo.clone())).unwrap();
 
     let contract: serde_json::Value =
         serde_json::from_slice(&fs::read(&contract_path).unwrap()).unwrap();
@@ -542,22 +400,8 @@ fn embedded_full_update_replaces_current_contract_repair_seed() {
 
     with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
         run_adopt(AdoptOpts {
-            components: Default::default(),
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
-            vcs_ref: None,
-            force: false,
-            write: true,
-            minimal: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
-            answers: AnswerOpts {
-                repo_name: Some("demo".into()),
-                sqlx_enabled: Some(false),
-                ..AnswerOpts::default()
-            },
+            answers: options::answers_without_sqlx("demo"),
+            ..options::adopt(repo.clone())
         })
         .unwrap()
     });
@@ -580,19 +424,7 @@ fn embedded_full_update_replaces_current_contract_repair_seed() {
     .unwrap();
     fs::write(cache.join(".jig-source-metadata-stamp"), "metadata\n").unwrap();
 
-    run_update(UpdateOpts {
-        path: repo,
-        template: None,
-        template_mode: None,
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
-    })
-    .unwrap();
+    run_update(options::forced_update(repo)).unwrap();
 
     assert_eq!(
         fs::read_to_string(cache.join(".jig-source-stamp")).unwrap(),
@@ -622,22 +454,8 @@ fn embedded_adopt_replaces_current_contract_repair_seed() {
 
     with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
         run_adopt(AdoptOpts {
-            components: Default::default(),
-            path: repo,
-            template: None,
-            template_mode: None,
-            vcs_ref: None,
-            force: false,
-            write: true,
-            minimal: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
-            answers: AnswerOpts {
-                repo_name: Some("demo".into()),
-                sqlx_enabled: Some(false),
-                ..AnswerOpts::default()
-            },
+            answers: options::answers_without_sqlx("demo"),
+            ..options::adopt(repo)
         })
         .unwrap()
     });

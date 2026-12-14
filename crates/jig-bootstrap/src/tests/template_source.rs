@@ -7,16 +7,8 @@ use crate::template_source::{TemplateRenderSource, prepare_template_source_from_
 /// stored source.
 fn forced_update(path: PathBuf, template: Option<String>) -> UpdateOpts {
     UpdateOpts {
-        path,
         template,
-        template_mode: None,
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(path)
     }
 }
 
@@ -322,22 +314,8 @@ fn update_uses_stored_embedded_template_by_default() {
 
     with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
         run_adopt(AdoptOpts {
-            components: Default::default(),
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
-            vcs_ref: None,
-            force: false,
-            write: true,
-            minimal: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
-            answers: AnswerOpts {
-                repo_name: Some("demo".into()),
-                sqlx_enabled: Some(false),
-                ..AnswerOpts::default()
-            },
+            answers: options::answers_without_sqlx("demo"),
+            ..options::adopt(repo.clone())
         })
         .unwrap()
     });
@@ -702,22 +680,9 @@ fn default_template_mode_rejects_local_only_mode_before_clone() {
 
     // The default template is remote, so this must fail before any git clone can start.
     let error = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo,
-        template: None,
         template_mode: Some(TemplateMode::Committed),
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("demo"),
+        ..options::adopt(repo)
     })
     .unwrap_err();
 
@@ -766,22 +731,8 @@ exit 0
     let _git_bin = EnvVarGuard::set(jig_git::GIT_BIN_ENV, &git_path);
 
     let error = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo,
-        template: None,
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("demo"),
+        ..options::adopt(repo)
     })
     .unwrap_err()
     .to_string();

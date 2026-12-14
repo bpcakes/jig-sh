@@ -134,7 +134,6 @@ fn go_react_web_workflow_observes_the_complete_application_contract() {
     let destination = temp.path().join("go-contract-workflow");
 
     run_init(InitOpts {
-        path: destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::GoReact),
             db: Some(ScaffoldDb::Postgres),
@@ -143,23 +142,16 @@ fn go_react_web_workflow_observes_the_complete_application_contract() {
                 kind: ScaffoldFrontendKind::Spa,
                 custom_default_name: false,
             }],
-            frontend_list: Vec::new(),
-            metrics: None,
-            jobs: None,
+            ..ScaffoldOpts::default()
         },
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("go-contract-workflow".into()),
             go_module: Some("example.com/go-contract-workflow".into()),
             ci_github_runner: Some("macos-14".into()),
             ..AnswerOpts::default()
         },
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
 
@@ -349,7 +341,6 @@ fn update_adds_the_document_check_to_an_older_repository_when_asked() {
     let template = materialize_template_worktree();
     let destination = temp.path().join("go-older-contracts");
     run_init(InitOpts {
-        path: destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::GoReact),
             db: Some(ScaffoldDb::None),
@@ -358,22 +349,15 @@ fn update_adds_the_document_check_to_an_older_repository_when_asked() {
                 kind: ScaffoldFrontendKind::Spa,
                 custom_default_name: false,
             }],
-            frontend_list: Vec::new(),
-            metrics: None,
-            jobs: None,
+            ..ScaffoldOpts::default()
         },
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("go-older-contracts".into()),
             go_module: Some("example.com/go-older-contracts".into()),
             ..AnswerOpts::default()
         },
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
 

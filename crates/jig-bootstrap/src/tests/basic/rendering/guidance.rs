@@ -57,19 +57,12 @@ runner = { kind = "command", command = "budget_check_command" }
     fs::write(&answers_file, toml::to_string_pretty(&authored).unwrap()).unwrap();
 
     let output = run_init(InitOpts {
-        path: destination.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             answers_file: Some(answers_file.clone()),
             ..AnswerOpts::default()
         },
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
 
@@ -92,19 +85,12 @@ runner = { kind = "command", command = "budget_check_command" }
     }
     let without_root_files = temp.path().join("minimal-without-root-files");
     let output = run_init(InitOpts {
-        path: without_root_files.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             answers_file: Some(answers_file),
             ..AnswerOpts::default()
         },
+        ..options::init_from(without_root_files.clone(), template.path())
     })
     .unwrap();
 
@@ -125,22 +111,10 @@ fn minimal_adoption_preview_describes_footprint_without_claiming_a_write() {
     fs::write(repo.join("README.md"), "ExampleProject\n").unwrap();
 
     let output = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         write: false,
         minimal: true,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("ExampleProject".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("ExampleProject"),
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -206,19 +180,12 @@ runner = { kind = "command", command = "budget_check_command" }
     fs::write(&answers_file, toml::to_string_pretty(&authored).unwrap()).unwrap();
 
     let output = run_init(InitOpts {
-        path: destination.clone(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             answers_file: Some(answers_file),
             ..AnswerOpts::default()
         },
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
 
@@ -249,21 +216,7 @@ fn adoption_and_update_advertise_preserved_file_budget_policy_without_seed() {
     let policy = "version=1\n[[rules]]\nid=\"source\"\ninclude=[\"**/*.rs\"]\nmax_lines=100000\n";
     fs::write(repo.join(".jig/file-budget.toml"), policy).unwrap();
 
-    let output = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
-    })
-    .unwrap();
+    let output = run_adopt(options::adopt_from(repo.clone(), template.path())).unwrap();
 
     assert_eq!(
         fs::read_to_string(repo.join(".jig/file-budget.toml")).unwrap(),
@@ -281,16 +234,9 @@ fn adoption_and_update_advertise_preserved_file_budget_policy_without_seed() {
     );
 
     run_update(UpdateOpts {
-        path: repo.clone(),
         template: Some(template.path().display().to_string()),
-        template_mode: None,
         recopy: true,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: false,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::update(repo.clone())
     })
     .unwrap();
 
@@ -313,19 +259,13 @@ fn initial_notes_cover_review_and_available_checks_in_scaffold_readmes() {
     let scaffold = |name: &str, preset: ScaffoldPreset, answers: AnswerOpts| {
         let destination = temp.path().join(name);
         run_init(InitOpts {
-            path: destination.clone(),
             scaffold: ScaffoldOpts {
                 preset: Some(preset),
                 ..ScaffoldOpts::default()
             },
-            template: Some(template.path().display().to_string()),
-            template_mode: None,
-            vcs_ref: None,
-            force: false,
             defaults: false,
-            no_input: true,
-            no_vault: true,
             answers,
+            ..options::init_from(destination.clone(), template.path())
         })
         .unwrap();
         destination
@@ -426,22 +366,16 @@ expires=2001-01-01
         }
         let destination = temp.path().join(name);
         let output = run_init(InitOpts {
-            path: destination.clone(),
             scaffold: ScaffoldOpts {
                 preset: Some(ScaffoldPreset::RustReact),
                 ..ScaffoldOpts::default()
             },
-            template: Some(template.path().display().to_string()),
-            template_mode: None,
-            vcs_ref: None,
-            force: false,
             defaults: false,
-            no_input: true,
-            no_vault: true,
             answers: AnswerOpts {
                 repo_name: Some("ExampleProject".into()),
                 ..AnswerOpts::default()
             },
+            ..options::init_from(destination.clone(), template.path())
         })
         .unwrap();
         let policy = destination.join(".jig/file-budget.toml");

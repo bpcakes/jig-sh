@@ -33,18 +33,9 @@ allow_global = "false"
     .unwrap();
 
     let error = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
         force: true,
         write: false,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap_err()
     .to_string();
@@ -76,18 +67,9 @@ scope = 123
     .unwrap();
 
     let error = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
         force: true,
         write: false,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap_err()
     .to_string();
@@ -121,18 +103,9 @@ unexpected = true
     .unwrap();
 
     let error = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo,
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
         force: true,
         write: false,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::adopt_from(repo, template.path())
     })
     .unwrap_err()
     .to_string();
@@ -148,38 +121,10 @@ fn adopt_preserves_existing_vault_scope_id() {
     let repo = temp.path().join("repo");
     fs::create_dir_all(&repo).unwrap();
 
-    run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
-    })
-    .unwrap();
+    run_adopt(options::adopt_from(repo.clone(), template.path())).unwrap();
     let first_scope = rendered_vault_scope_id(&repo);
 
-    run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
-    })
-    .unwrap();
+    run_adopt(options::adopt_from(repo.clone(), template.path())).unwrap();
 
     assert_eq!(rendered_vault_scope_id(&repo), first_scope);
 }
@@ -212,18 +157,9 @@ frontend_apps = []
     .unwrap();
 
     let output = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo,
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
         force: true,
         write: false,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::adopt_from(repo, template.path())
     })
     .unwrap();
 
@@ -265,18 +201,9 @@ scope = "repo"
     .unwrap();
 
     let error = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo,
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
         force: true,
         write: false,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::adopt_from(repo, template.path())
     })
     .unwrap_err()
     .to_string();

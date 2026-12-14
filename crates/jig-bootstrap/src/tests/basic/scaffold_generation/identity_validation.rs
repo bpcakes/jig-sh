@@ -212,23 +212,16 @@ fn run_init_rejects_conflicting_backend_identity_before_destination_writes() {
     let destination = temp.path().join("ExampleProject");
 
     let error = run_init(InitOpts {
-        path: destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::RustReact),
             db: Some(ScaffoldDb::None),
             ..ScaffoldOpts::default()
         },
-        template: None,
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             answers_file: Some(answers_file),
             ..AnswerOpts::default()
         },
+        ..options::init(destination.clone())
     })
     .unwrap_err()
     .to_string();
@@ -272,23 +265,18 @@ role = "spa"
     let destination = temp.path().join("repo");
 
     let error = run_init(InitOpts {
-        path: destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::RustReact),
             db: Some(ScaffoldDb::None),
             ..ScaffoldOpts::default()
         },
         template: Some(temp.path().join("missing-template").display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
         no_vault: false,
         answers: AnswerOpts {
             answers_file: Some(answers_file),
             ..AnswerOpts::default()
         },
+        ..options::init(destination.clone())
     })
     .unwrap_err()
     .to_string();
@@ -304,30 +292,20 @@ fn run_init_rejects_invalid_frontend_package_names_before_writes() {
     let destination = temp.path().join("repo");
 
     let error = run_init(InitOpts {
-        path: destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::RustReact),
-            db: None,
             frontends: vec![ScaffoldFrontend {
                 name: "-".into(),
                 kind: ScaffoldFrontendKind::Spa,
                 custom_default_name: false,
             }],
-            frontend_list: Vec::new(),
-            metrics: None,
-            jobs: None,
+            ..ScaffoldOpts::default()
         },
-        template: None,
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("demo".into()),
             ..AnswerOpts::default()
         },
+        ..options::init(destination.clone())
     })
     .unwrap_err()
     .to_string();
@@ -343,30 +321,20 @@ fn run_init_rejects_frontend_names_that_cannot_become_component_ids_before_write
         let destination = temp.path().join("repo");
 
         let error = run_init(InitOpts {
-            path: destination.clone(),
             scaffold: ScaffoldOpts {
                 preset: Some(ScaffoldPreset::RustReact),
-                db: None,
                 frontends: vec![ScaffoldFrontend {
                     name: supplied_name.into(),
                     kind: ScaffoldFrontendKind::Spa,
                     custom_default_name: false,
                 }],
-                frontend_list: Vec::new(),
-                metrics: None,
-                jobs: None,
+                ..ScaffoldOpts::default()
             },
-            template: None,
-            template_mode: None,
-            vcs_ref: None,
-            force: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
             answers: AnswerOpts {
                 repo_name: Some("demo".into()),
                 ..AnswerOpts::default()
             },
+            ..options::init(destination.clone())
         })
         .unwrap_err()
         .to_string();

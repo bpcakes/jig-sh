@@ -12,17 +12,10 @@ fn vite_spa(name: &str, dir: &str) -> FrontendApp {
 
 fn init_with_web_answers(repo: &Path, template: &Path, answers: AnswerOpts) -> Result<InitReport> {
     run_init(InitOpts {
-        path: repo.to_path_buf(),
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         // File fixtures exercise supplied answers without any CLI defaults.
         defaults: answers.answers_file.is_none(),
-        no_input: true,
-        no_vault: true,
         answers,
+        ..options::init_from(repo.to_path_buf(), template)
     })
 }
 

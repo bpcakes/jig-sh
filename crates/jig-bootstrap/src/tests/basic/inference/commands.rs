@@ -61,18 +61,8 @@ test-locked:
     .unwrap();
 
     let output = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -140,18 +130,8 @@ test-locked:
     .unwrap();
 
     let output = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -222,18 +202,8 @@ edition = "2024"
     .unwrap();
 
     let output = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo,
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::adopt_from(repo, template.path())
     })
     .unwrap();
 
@@ -266,18 +236,8 @@ edition = "2024"
     .unwrap();
 
     let output = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo,
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::adopt_from(repo, template.path())
     })
     .unwrap();
 
@@ -321,18 +281,8 @@ fmt-check:
     .unwrap();
 
     let output = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo,
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::adopt_from(repo, template.path())
     })
     .unwrap();
 
@@ -362,18 +312,8 @@ edition = "2024"
     fs::write(repo.join(".config/nextest.toml"), "[profile.default]\n").unwrap();
 
     let output = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 

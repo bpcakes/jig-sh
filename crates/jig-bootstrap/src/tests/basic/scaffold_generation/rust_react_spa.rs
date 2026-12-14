@@ -352,26 +352,17 @@ fn generated_spa_coverage_counts_uncovered_future_production_modules() {
     let destination = temp.path().join("coverage-proof");
 
     run_init(InitOpts {
-        path: destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::RustReact),
             db: Some(ScaffoldDb::None),
-            frontends: Vec::new(),
             frontend_list: vec![parse_scaffold_frontend("web").unwrap()],
-            metrics: None,
-            jobs: None,
+            ..ScaffoldOpts::default()
         },
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             web_package_manager: Some("npm".into()),
             ..AnswerOpts::default()
         },
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
 

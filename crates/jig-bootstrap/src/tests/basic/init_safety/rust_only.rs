@@ -14,22 +14,18 @@ fn rust_only_init_opts(
         _ => unreachable!("Rust-only safety helper received an application preset"),
     };
     InitOpts {
-        path,
         scaffold: ScaffoldOpts {
             preset: Some(preset),
             ..ScaffoldOpts::default()
         },
         template: template.map(|path| path.display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
         force,
         defaults: false,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some(repo_name.into()),
             ..AnswerOpts::default()
         },
+        ..options::init(path)
     }
 }
 

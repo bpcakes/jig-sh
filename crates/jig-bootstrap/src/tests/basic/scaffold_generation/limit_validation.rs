@@ -24,27 +24,18 @@ fn rust_react_rejects_batter_dependency_collisions_before_destination_mutation()
                     .unwrap();
                 }
                 let error = run_init(InitOpts {
-                    path: destination.clone(),
                     scaffold: ScaffoldOpts {
                         preset: Some(ScaffoldPreset::RustReact),
                         db: Some(db),
-                        frontends: Vec::new(),
-                        frontend_list: Vec::new(),
-                        metrics: None,
-                        jobs: None,
+                        ..ScaffoldOpts::default()
                     },
-                    template: None,
-                    template_mode: None,
-                    vcs_ref: None,
                     force: existing,
-                    defaults: true,
-                    no_input: true,
-                    no_vault: true,
                     // Exercise both an explicit name and one inferred from the destination.
                     answers: AnswerOpts {
                         repo_name: existing.then(|| name.to_string()),
                         ..AnswerOpts::default()
                     },
+                    ..options::init(destination.clone())
                 })
                 .unwrap_err()
                 .to_string();
@@ -89,22 +80,12 @@ fn rust_react_batter_sqlx_collision_is_postgres_only_and_preflighted() {
                     .unwrap();
                 }
                 let result = run_init(InitOpts {
-                    path: destination.clone(),
                     scaffold: ScaffoldOpts {
                         preset: Some(ScaffoldPreset::RustReact),
                         db: Some(db),
-                        frontends: Vec::new(),
-                        frontend_list: Vec::new(),
-                        metrics: None,
-                        jobs: None,
+                        ..ScaffoldOpts::default()
                     },
-                    template: Some(template.path().display().to_string()),
-                    template_mode: None,
-                    vcs_ref: None,
                     force: existing,
-                    defaults: true,
-                    no_input: true,
-                    no_vault: true,
                     // Existing destinations exercise an explicit answer;
                     // a fresh destination infers the normalized name from
                     // its path. Include the underscore/case spelling to
@@ -113,6 +94,7 @@ fn rust_react_batter_sqlx_collision_is_postgres_only_and_preflighted() {
                         repo_name: existing.then(|| requested_name.into()),
                         ..AnswerOpts::default()
                     },
+                    ..options::init_from(destination.clone(), template.path())
                 });
                 if db == ScaffoldDb::Postgres {
                     let error = result.unwrap_err().to_string();
@@ -226,26 +208,17 @@ fn rust_react_package_stem_limit_is_applied_before_destination_mutation() {
 
     let rejected_destination = temp.path().join("rejected");
     let error = run_init(InitOpts {
-        path: rejected_destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::RustReact),
             db: Some(ScaffoldDb::None),
-            frontends: Vec::new(),
-            frontend_list: Vec::new(),
-            metrics: None,
-            jobs: None,
+            ..ScaffoldOpts::default()
         },
         template: Some(materialize_template_worktree().path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("r".repeat(217)),
             ..AnswerOpts::default()
         },
+        ..options::init(rejected_destination.clone())
     })
     .unwrap_err()
     .to_string();

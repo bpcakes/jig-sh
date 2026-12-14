@@ -14,20 +14,9 @@ fn init_rejects_vcs_ref_for_non_git_local_template() {
     fs::remove_dir_all(template.path().join(".git")).ok();
 
     let error = run_init(InitOpts {
-        path: destination,
-        scaffold: ScaffoldOpts::default(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
         vcs_ref: Some("main".into()),
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts {
-            repo_name: Some("demo".into()),
-            sqlx_enabled: Some(false),
-            ..AnswerOpts::default()
-        },
+        answers: options::answers_without_sqlx("demo"),
+        ..options::init_from(destination, template.path())
     })
     .unwrap_err()
     .to_string();
@@ -48,37 +37,16 @@ fn update_allows_embedded_source_to_switch_to_committed_checkout() {
 
     with_test_build_template_pin_policy(BuildTemplatePinPolicy::Unreleased, || {
         run_adopt(AdoptOpts {
-            components: Default::default(),
-            path: repo.clone(),
-            template: None,
-            template_mode: None,
-            vcs_ref: None,
-            force: false,
-            write: true,
-            minimal: false,
-            defaults: true,
-            no_input: true,
-            no_vault: true,
-            answers: AnswerOpts {
-                repo_name: Some("demo".into()),
-                sqlx_enabled: Some(false),
-                ..AnswerOpts::default()
-            },
+            answers: options::answers_without_sqlx("demo"),
+            ..options::adopt(repo.clone())
         })
         .unwrap();
     });
 
     run_update(UpdateOpts {
-        path: repo.clone(),
         template: Some(template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(repo.clone())
     })
     .unwrap();
 
@@ -117,16 +85,9 @@ fn update_committed_mode_rewrites_normalized_remote_source_to_local_checkout() {
         "template update",
     );
     run_update(UpdateOpts {
-        path: fixture.repo.clone(),
         template: Some(fixture.template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(fixture.repo.clone())
     })
     .unwrap();
 
@@ -165,16 +126,8 @@ fn update_committed_mode_uses_unpushed_local_checkout_for_normalized_remote_sour
     );
 
     run_update(UpdateOpts {
-        path: fixture.repo.clone(),
-        template: None,
         template_mode: Some(TemplateMode::Committed),
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(fixture.repo.clone())
     })
     .unwrap();
 
@@ -220,16 +173,9 @@ fn update_committed_mode_with_vcs_ref_uses_local_checkout_for_normalized_remote_
     push_template_main(fixture.template.path(), &fixture.remote_url);
 
     run_update(UpdateOpts {
-        path: fixture.repo.clone(),
-        template: None,
         template_mode: Some(TemplateMode::Committed),
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
         vcs_ref: Some(old_ref.clone()),
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(fixture.repo.clone())
     })
     .unwrap();
 
@@ -263,16 +209,9 @@ fn update_committed_mode_with_vcs_ref_accepts_legacy_normalized_remote_source() 
     push_template_main(fixture.template.path(), &fixture.remote_url);
 
     run_update(UpdateOpts {
-        path: fixture.repo.clone(),
-        template: None,
         template_mode: Some(TemplateMode::Committed),
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
         vcs_ref: Some(old_ref.clone()),
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(fixture.repo.clone())
     })
     .unwrap();
 
@@ -307,16 +246,9 @@ fn update_committed_mode_rejects_explicit_remote_template_with_template_mode() {
     let fixture = NormalizedRemoteCommittedFixture::new(false);
 
     let error = run_update(UpdateOpts {
-        path: fixture.repo,
         template: Some(fixture.remote_url),
         template_mode: Some(TemplateMode::Committed),
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(fixture.repo)
     })
     .unwrap_err()
     .to_string();
@@ -337,16 +269,9 @@ fn update_committed_mode_accepts_explicit_normalized_remote_template_source() {
     push_template_main(fixture.template.path(), &fixture.remote_url);
 
     run_update(UpdateOpts {
-        path: fixture.repo.clone(),
         template: Some(fixture.remote_url.clone()),
-        template_mode: None,
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: true,
         vcs_ref: Some("main".into()),
-        defaults: true,
-        no_input: true,
+        ..options::forced_update(fixture.repo.clone())
     })
     .unwrap();
 
@@ -403,16 +328,8 @@ fn resolve_update_template_source_prefers_stored_local_checkout_for_explicit_com
         Some("/tmp/template".into()),
     );
     let opts = UpdateOpts {
-        path: PathBuf::from("."),
-        template: None,
         template_mode: Some(TemplateMode::Committed),
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: false,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::update(PathBuf::from("."))
     };
 
     let (template, template_mode) = test_resolve_update_template_source(&opts, &stored);
@@ -425,16 +342,8 @@ fn resolve_update_template_source_prefers_stored_local_checkout_for_explicit_com
 fn resolve_update_template_source_falls_back_to_remote_for_legacy_committed_repo() {
     let stored = StoredTemplateState::test_committed("https://example.com/template.git", None);
     let opts = UpdateOpts {
-        path: PathBuf::from("."),
-        template: None,
         template_mode: Some(TemplateMode::Committed),
-        recopy: false,
-        launcher_only: false,
-        add_openapi_check: false,
-        force: false,
-        vcs_ref: None,
-        defaults: true,
-        no_input: true,
+        ..options::update(PathBuf::from("."))
     };
 
     let (template, template_mode) = test_resolve_update_template_source(&opts, &stored);

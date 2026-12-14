@@ -21,17 +21,7 @@ fn adopt_rejects_frontend_app_missing_required_ci_scripts() {
     .unwrap();
 
     let error = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo,
-        template: Some(template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("demo".into()),
             sqlx_enabled: Some(false),
@@ -45,6 +35,7 @@ fn adopt_rejects_frontend_app_missing_required_ci_scripts() {
             }],
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo, template.path())
     })
     .unwrap_err()
     .to_string();
@@ -77,17 +68,7 @@ fn adopt_requires_a_lockfile_and_accepts_an_app_local_npm_shrinkwrap() {
     .unwrap();
 
     let error = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("demo".into()),
             sqlx_enabled: Some(false),
@@ -101,6 +82,7 @@ fn adopt_requires_a_lockfile_and_accepts_an_app_local_npm_shrinkwrap() {
             }],
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap_err()
     .to_string();
@@ -111,17 +93,7 @@ fn adopt_requires_a_lockfile_and_accepts_an_app_local_npm_shrinkwrap() {
 
     fs::write(repo.join("apps/web/npm-shrinkwrap.json"), "{}").unwrap();
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo,
-        template: Some(template.path().display().to_string()),
         template_mode: Some(TemplateMode::Committed),
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             repo_name: Some("demo".into()),
             sqlx_enabled: Some(false),
@@ -135,6 +107,7 @@ fn adopt_requires_a_lockfile_and_accepts_an_app_local_npm_shrinkwrap() {
             }],
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo, template.path())
     })
     .unwrap();
 }

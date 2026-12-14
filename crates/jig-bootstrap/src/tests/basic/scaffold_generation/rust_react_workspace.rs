@@ -560,30 +560,21 @@ fn run_init_rust_react_scaffold_generates_backend_and_frontends() {
     let template = materialize_template_worktree();
     let destination = temp.path().join("my-app");
     let output = run_init(InitOpts {
-        path: destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::RustReact),
             db: Some(ScaffoldDb::Postgres),
-            frontends: Vec::new(),
             frontend_list: vec![
                 parse_scaffold_frontend("web").unwrap(),
                 parse_scaffold_frontend("landing").unwrap(),
                 parse_scaffold_frontend("admin").unwrap(),
             ],
-            metrics: None,
-            jobs: None,
+            ..ScaffoldOpts::default()
         },
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             ci_github_runner: Some("macos-14".into()),
             ..AnswerOpts::default()
         },
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
     assert_rust_react_guidance_and_policy(&destination, &output);
@@ -652,26 +643,17 @@ fn generated_dependency_failure_names_the_exact_bootstrap_recovery_command() {
     let destination = temp.path().join("dependency-recovery");
 
     run_init(InitOpts {
-        path: destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::RustReact),
             db: Some(ScaffoldDb::None),
-            frontends: Vec::new(),
             frontend_list: vec![parse_scaffold_frontend("web").unwrap()],
-            metrics: None,
-            jobs: None,
+            ..ScaffoldOpts::default()
         },
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             web_package_manager: Some("npm".into()),
             ..AnswerOpts::default()
         },
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
 
@@ -717,26 +699,16 @@ tld = "Example.TEST"
     .unwrap();
 
     run_init(InitOpts {
-        path: destination.clone(),
         scaffold: ScaffoldOpts {
             preset: Some(ScaffoldPreset::RustReact),
             db: Some(ScaffoldDb::None),
-            frontends: Vec::new(),
-            frontend_list: Vec::new(),
-            metrics: None,
-            jobs: None,
+            ..ScaffoldOpts::default()
         },
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             answers_file: Some(answers),
             ..AnswerOpts::default()
         },
+        ..options::init_from(destination.clone(), template.path())
     })
     .unwrap();
 

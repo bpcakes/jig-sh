@@ -22,25 +22,20 @@ fn rendered_managed_files_keep_exactly_one_terminal_newline() {
             let name = format!("{source_name}-{preset:?}-{db:?}");
             let destination = temp.path().join(&name);
             run_init(InitOpts {
-                path: destination.clone(),
                 scaffold: ScaffoldOpts {
                     preset: Some(preset),
                     db,
                     ..ScaffoldOpts::default()
                 },
                 template: Some(source.clone()),
-                template_mode: None,
-                vcs_ref: None,
-                force: false,
                 defaults: false,
-                no_input: true,
-                no_vault: true,
                 answers: AnswerOpts {
                     repo_name: Some("ExampleProject".into()),
                     go_module: (preset == ScaffoldPreset::GoReact)
                         .then(|| "example.com/example-project".into()),
                     ..AnswerOpts::default()
                 },
+                ..options::init(destination.clone())
             })
             .unwrap();
 
@@ -94,22 +89,17 @@ fn forced_init_guidance_uses_the_policy_preserved_in_the_destination() {
         fs::write(destination.join(".jig/file-budget.toml"), authored_policy).unwrap();
 
         let output = run_init(InitOpts {
-            path: destination.clone(),
             scaffold: ScaffoldOpts {
                 preset: Some(ScaffoldPreset::RustLibrary),
                 ..ScaffoldOpts::default()
             },
-            template: Some(template.path().display().to_string()),
-            template_mode: None,
-            vcs_ref: None,
             force: true,
             defaults: false,
-            no_input: true,
-            no_vault: true,
             answers: AnswerOpts {
                 repo_name: Some("ExampleProject".into()),
                 ..AnswerOpts::default()
             },
+            ..options::init_from(destination.clone(), template.path())
         })
         .unwrap();
 

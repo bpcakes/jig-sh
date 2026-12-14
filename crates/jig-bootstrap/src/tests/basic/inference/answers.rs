@@ -43,22 +43,13 @@ frontend_apps = []
     .unwrap();
 
     let output = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             answers_file: Some(answers_file),
             repo_name: Some("from-cli".into()),
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -118,21 +109,12 @@ rust_migration_dir = "migrations"
     .unwrap();
 
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             answers_file: Some(answers_file),
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -161,21 +143,12 @@ sqlx_enabled = false
     .unwrap();
 
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             answers_file: Some(answers_file),
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -201,21 +174,12 @@ schema_dump_enabled = false
     .unwrap();
 
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             answers_file: Some(answers_file),
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -241,21 +205,12 @@ schema_dump_enabled = true
     .unwrap();
 
     let error = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo,
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             answers_file: Some(answers_file),
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo, template.path())
     })
     .unwrap_err()
     .to_string();
@@ -274,21 +229,12 @@ fn adopt_cli_sqlx_metadata_dir_blocks_inferred_no_sqlx_profile() {
     fs::create_dir_all(&repo).unwrap();
 
     let error = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo,
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             rust_sqlx_metadata_dir: Some(".sqlx".into()),
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo, template.path())
     })
     .unwrap_err()
     .to_string();
@@ -306,21 +252,11 @@ fn adopt_defaults_with_migration_dir_keeps_sqlx_enabled() {
     fs::create_dir_all(&repo).unwrap();
 
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             rust_migration_dir: Some("migrations".into()),
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -340,22 +276,12 @@ fn adopt_schema_dump_command_opts_into_schema_dumps() {
     fs::create_dir_all(&repo).unwrap();
 
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             rust_migration_dir: Some("migrations".into()),
             schema_dump_command: Some("scripts/custom-dump-schema.sh".into()),
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -374,21 +300,11 @@ fn adopt_defaults_with_schema_dump_enabled_still_requires_sqlx_migration_answer(
     fs::create_dir_all(&repo).unwrap();
 
     let error = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo,
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
         answers: AnswerOpts {
             schema_dump_enabled: Some(true),
             ..AnswerOpts::default()
         },
+        ..options::adopt_from(repo, template.path())
     })
     .unwrap_err()
     .to_string();
@@ -406,18 +322,8 @@ fn adopt_no_input_without_defaults_uses_inferred_no_sqlx_profile() {
     fs::create_dir_all(&repo).unwrap();
 
     run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
         defaults: false,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 

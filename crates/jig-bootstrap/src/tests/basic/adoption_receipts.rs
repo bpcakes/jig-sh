@@ -11,18 +11,8 @@ fn adopt_previews_by_default_without_writing_files() {
     fs::write(repo.join("bun.lock"), "").unwrap();
 
     let output = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         write: false,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -62,36 +52,12 @@ fn adopt_preview_reports_conflicts_without_overwriting() {
     let repo = temp.path().join("repo");
     fs::create_dir_all(&repo).unwrap();
 
-    run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
-    })
-    .unwrap();
+    run_adopt(options::adopt_from(repo.clone(), template.path())).unwrap();
     fs::write(repo.join(".agent/state/.gitkeep"), "repo-owned notes\n").unwrap();
 
     let output = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
         write: false,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
@@ -125,21 +91,7 @@ fn adopt_preserves_repo_gitattributes_while_adding_jig_block() {
     )
     .unwrap();
 
-    let output = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
-    })
-    .unwrap();
+    let output = run_adopt(options::adopt_from(repo.clone(), template.path())).unwrap();
 
     assert_eq!(output["render_mode"], "copy");
     assert!(
@@ -162,36 +114,12 @@ fn adopt_write_records_backup_receipt_for_overwritten_managed_files() {
     let repo = temp.path().join("repo");
     fs::create_dir_all(&repo).unwrap();
 
-    run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
-        force: false,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
-    })
-    .unwrap();
+    run_adopt(options::adopt_from(repo.clone(), template.path())).unwrap();
     fs::write(repo.join(".agent/state/.gitkeep"), "repo-owned notes\n").unwrap();
 
     let output = run_adopt(AdoptOpts {
-        components: Default::default(),
-        path: repo.clone(),
-        template: Some(template.path().display().to_string()),
-        template_mode: None,
-        vcs_ref: None,
         force: true,
-        write: true,
-        minimal: false,
-        defaults: true,
-        no_input: true,
-        no_vault: true,
-        answers: AnswerOpts::default(),
+        ..options::adopt_from(repo.clone(), template.path())
     })
     .unwrap();
 
