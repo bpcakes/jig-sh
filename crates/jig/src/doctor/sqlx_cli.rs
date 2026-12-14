@@ -7,6 +7,7 @@ use jig_context::RepoContext;
 use super::cargo_sqlx::command_uses_cargo_sqlx;
 use super::check::{DoctorCheck, check};
 use super::environment::{DoctorEnvironment, DoctorProcessControl};
+use super::probe::ProbeRunner;
 use super::programs::{required_command_programs, resolve_program};
 use super::sqlx_driver::{SqlxDriver, SqlxDriverResolution, configured_sqlx_driver};
 use super::sqlx_driver_probe::{SqlxProbeStyle, sqlx_probe_style, trusted_sqlx_probe_executable};
@@ -73,13 +74,8 @@ pub(super) fn sqlx_cli_version_check(
             "Run `scripts/jig doctor` again before starting database work.",
         ));
     }
-    let actual = match probe_sqlx_cli_version(
-        &executable,
-        style,
-        ctx.root(),
-        environment,
-        process_control.cancellation,
-    ) {
+    let runner = ProbeRunner::new(ctx.root(), environment, process_control.cancellation);
+    let actual = match probe_sqlx_cli_version(&executable, style, &runner) {
         Ok(actual) => actual,
         Err(reason) => {
             return Some(unverified(
@@ -159,23 +155,13 @@ fn sqlx_cli_version_fix(
 fn probe_sqlx_cli_version(
     executable: &Path,
     style: SqlxProbeStyle,
-    root: &Path,
-    environment: &DoctorEnvironment,
-    cancellation: Option<&dyn Fn() -> bool>,
+    runner: &ProbeRunner<'_>,
 ) -> std::result::Result<NumericVersion, String> {
     let arguments = match style {
         SqlxProbeStyle::CargoSubcommand => &["sqlx", "--version"][..],
         SqlxProbeStyle::Direct => &["--version"][..],
     };
-    let stdout = version_probe_stdout(
-        executable,
-        arguments,
-        "sqlx --version",
-        root,
-        environment,
-        None,
-        cancellation,
-    )?;
+    let stdout = version_probe_stdout(executable, arguments, "sqlx --version", None, runner)?;
     let mut tokens = stdout.split_ascii_whitespace();
     let product = tokens.next();
     // The Cargo entrypoint can report its own product name. Retain sqlx-cli

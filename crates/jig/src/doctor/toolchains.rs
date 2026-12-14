@@ -2,25 +2,18 @@
 
 use std::ffi::OsStr;
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::Duration;
 
 use jig_context::RepoContext;
-use jig_owned_process::{
-    OwnedProcessTreeError, ProcessTreeCleanup, run_owned_process_tree_with_output_and_cleanup,
-};
 use serde_json::{Value, json};
 
 use super::check::{DoctorCheck, check};
 use super::environment::{DoctorEnvironment, DoctorProcessControl};
+use super::probe::{ProbeKind, ProbeRunner};
 use super::programs::resolve_program;
-use super::sqlx_driver_probe::sanitized_probe_search_path;
 use super::version_authority::{
     NumericVersion, cargo_rust_version_authority, numeric_version_authority, parse_numeric_version,
     select_go_module_version_requirement,
 };
-
-const VERSION_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub(super) fn rust_runtime_check(
     ctx: &RepoContext,
@@ -203,7 +196,8 @@ impl Runtime<'_> {
             };
             return unverified(reason, fix);
         }
-        let actual = match self.probe(&resolution.path, root, environment, control.cancellation) {
+        let runner = ProbeRunner::new(root, environment, control.cancellation);
+        let actual = match self.probe(&resolution.path, &runner) {
             Ok(actual) => actual,
             Err(reason) => {
                 let fix = match self {
@@ -245,28 +239,15 @@ impl Runtime<'_> {
         }
     }
 
-    fn probe(
-        &self,
-        executable: &Path,
-        root: &Path,
-        environment: &DoctorEnvironment,
-        cancellation: Option<&dyn Fn() -> bool>,
-    ) -> Result<NumericVersion, String> {
-        let home = environment.home.as_deref();
+    fn probe(&self, executable: &Path, runner: &ProbeRunner<'_>) -> Result<NumericVersion, String> {
+        let home = runner.captured_home();
         let (argument, invocation, captured_home) = match self {
             Self::Rust => ("--version", "rustc --version", home),
             Self::Node => ("--version", "node --version", None),
             Self::Go(_) => ("version", "go version", home),
         };
-        let stdout = version_probe_stdout(
-            executable,
-            &[argument],
-            invocation,
-            root,
-            environment,
-            captured_home,
-            cancellation,
-        )?;
+        let stdout =
+            version_probe_stdout(executable, &[argument], invocation, captured_home, runner)?;
         let mut tokens = stdout.split_ascii_whitespace();
         let version = match self {
             Self::Rust => {
@@ -337,72 +318,19 @@ pub(super) fn version_probe_stdout(
     executable: &Path,
     arguments: &[&str],
     invocation: &str,
-    root: &Path,
-    environment: &DoctorEnvironment,
     captured_home: Option<&OsStr>,
-    cancellation: Option<&dyn Fn() -> bool>,
-) -> std::result::Result<String, String> {
-    let temp = tempfile::tempdir()
-        .map_err(|_| "could not create an isolated probe directory".to_string())?;
-    let home = captured_home.unwrap_or_else(|| temp.path().as_os_str());
-    let mut command = Command::new(executable);
-    command
-        .args(arguments)
-        .current_dir(root)
-        .env_clear()
-        .env("NO_COLOR", "1")
-        .env("LC_ALL", "C")
-        .env("HOME", home)
-        .env("TMPDIR", temp.path())
-        .env("TMP", temp.path())
-        .env("TEMP", temp.path())
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    if let Some(path) = sanitized_probe_search_path(root, executable) {
-        command.env("PATH", path);
-    }
-    for (key, value) in &environment.probe_environment {
-        command.env(key, value);
-    }
-
-    let output = run_owned_process_tree_with_output_and_cleanup(
-        &mut command,
-        VERSION_PROBE_TIMEOUT,
-        ProcessTreeCleanup::BestEffort,
-        || cancellation.is_some_and(|cancelled| cancelled()),
-    )
-    .map_err(|error| version_probe_reason(&error).to_string())?;
-    let stdout = output
-        .stdout
-        .ok_or_else(|| "the version probe output was not captured".to_string())?;
-    let stderr = output
-        .stderr
-        .ok_or_else(|| "the version probe output was not captured".to_string())?;
-    if !stdout.complete || !stderr.complete {
-        return Err("the version probe output capture did not complete".into());
-    }
-    if stdout.truncated || stderr.truncated {
-        return Err("the version probe output exceeded the diagnostic capture limit".into());
-    }
+    runner: &ProbeRunner<'_>,
+) -> Result<String, String> {
+    let output = runner.run(
+        executable,
+        ProbeKind::Version { captured_home },
+        |command, _| {
+            command.args(arguments);
+            Ok(())
+        },
+    )?;
     if !output.status.success() {
         return Err(format!("{invocation} exited with status {}", output.status));
     }
-    Ok(stdout.to_string_lossy().trim().to_string())
-}
-
-const fn version_probe_reason(error: &OwnedProcessTreeError) -> &'static str {
-    match error {
-        OwnedProcessTreeError::Start(_) => "the version probe could not start",
-        OwnedProcessTreeError::TimedOut => "the version probe timed out",
-        OwnedProcessTreeError::CancelledBeforeStart => "the version probe was cancelled",
-        OwnedProcessTreeError::Cancelled => "the version probe was cancelled",
-        OwnedProcessTreeError::OutputLimitExceeded(_) => {
-            "the version probe output exceeded the diagnostic capture limit"
-        }
-        OwnedProcessTreeError::Await => "the version probe could not be awaited",
-        OwnedProcessTreeError::Cleanup(_) => {
-            "the version probe process tree could not be cleaned up safely"
-        }
-    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
