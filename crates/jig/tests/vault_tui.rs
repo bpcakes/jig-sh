@@ -1,24 +1,27 @@
 #![cfg(unix)]
 
-// Load PTY helpers only in their consumers; `tests/shared` holds helpers
-// that are intentionally separate from the general integration-test support module.
 #[path = "shared/pty.rs"]
 mod pty_support;
 mod support;
+#[path = "shared/vault_pty.rs"]
+mod vault_pty;
 
 use std::{
     fs::File,
     io::Write,
-    os::fd::{AsRawFd, FromRawFd},
-    os::unix::process::{CommandExt, ExitStatusExt},
+    os::unix::process::ExitStatusExt,
     process::{Command, Stdio},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use jig_vault::{FieldKind, SecretBytes, Vault};
 use secrecy::SecretString;
 
-use pty_support::{ChildGuard, read_available, wait_for_child_while_draining};
+use pty_support::{ChildGuard, wait_for_child_while_draining};
+use vault_pty::{
+    make_stdin_controlling_terminal, pseudo_terminal, read_until, read_until_from, resize_terminal,
+    set_nonblocking, terminal_attributes,
+};
 
 const ALLOW_PTY_SKIP_ENV: &str = "JIG_ALLOW_PTY_TEST_SKIP";
 const FULL_CLEAR_MARKER: &str = "\u{1b}[2J";
@@ -495,67 +498,6 @@ fn assert_only_between_controlled_peek(output: &str, sentinel: &str) {
     assert!(occurrences > 0, "controlled Peek never emitted the value");
 }
 
-fn pseudo_terminal(columns: u16, rows: u16) -> std::io::Result<(File, File)> {
-    // SAFETY: each successful descriptor is immediately wrapped exactly once.
-    let master = unsafe { libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY) };
-    if master < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: `master` is a newly owned descriptor.
-    let master = unsafe { File::from_raw_fd(master) };
-    set_close_on_exec(&master)?;
-    // SAFETY: the descriptor is a live PTY master owned by `master`.
-    if unsafe { libc::grantpt(master.as_raw_fd()) } != 0
-        || unsafe { libc::unlockpt(master.as_raw_fd()) } != 0
-    {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: `ptsname` returns storage managed by libc for this live master.
-    let name = unsafe { libc::ptsname(master.as_raw_fd()) };
-    if name.is_null() {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: `name` is the NUL-terminated slave path returned above.
-    let slave = unsafe { libc::open(name, libc::O_RDWR | libc::O_NOCTTY) };
-    if slave < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: `slave` is a newly owned descriptor.
-    let slave = unsafe { File::from_raw_fd(slave) };
-    set_close_on_exec(&slave)?;
-    resize_terminal(&slave, columns, rows);
-    Ok((master, slave))
-}
-
-fn make_stdin_controlling_terminal(command: &mut Command) {
-    // SAFETY: the child closure runs after stdio remapping and invokes only
-    // async-signal-safe session and terminal ioctls before exec.
-    unsafe {
-        command.pre_exec(|| {
-            if libc::setsid() == -1 {
-                return Err(std::io::Error::last_os_error());
-            }
-            if libc::ioctl(libc::STDIN_FILENO, libc::TIOCSCTTY as libc::c_ulong, 0) == -1 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
-}
-
-fn set_close_on_exec(file: &File) -> std::io::Result<()> {
-    // SAFETY: fcntl reads descriptor flags for this live file.
-    let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFD) };
-    if flags == -1 {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: the descriptor remains live and F_SETFD preserves its existing flags.
-    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETFD, flags | libc::FD_CLOEXEC) } == -1 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(())
-}
-
 fn required_pseudo_terminal(label: &str) -> Option<(File, File)> {
     match pseudo_terminal(120, 30) {
         Ok(terminal) => Some(terminal),
@@ -579,70 +521,4 @@ fn pty_is_unavailable(error: &std::io::Error) -> bool {
         error.raw_os_error(),
         Some(libc::EPERM | libc::EACCES | libc::ENOENT | libc::ENXIO | libc::ENODEV | libc::ENOTTY)
     )
-}
-
-fn resize_terminal(slave: &File, columns: u16, rows: u16) {
-    let size = libc::winsize {
-        ws_row: rows,
-        ws_col: columns,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
-    // SAFETY: `slave` is live and `size` points to initialized storage.
-    assert_eq!(
-        unsafe { libc::ioctl(slave.as_raw_fd(), libc::TIOCSWINSZ, &size) },
-        0,
-        "resizing PTY failed: {}",
-        std::io::Error::last_os_error()
-    );
-}
-
-fn terminal_attributes(slave: &File) -> libc::termios {
-    // SAFETY: zero is a valid initial representation and tcgetattr fills it.
-    let mut attributes = unsafe { std::mem::zeroed::<libc::termios>() };
-    // SAFETY: `slave` is live and `attributes` is writable.
-    assert_eq!(
-        unsafe { libc::tcgetattr(slave.as_raw_fd(), &mut attributes) },
-        0,
-        "reading PTY attributes failed: {}",
-        std::io::Error::last_os_error()
-    );
-    attributes
-}
-
-fn set_nonblocking(file: &File) {
-    // SAFETY: fcntl reads and updates flags for this live descriptor.
-    let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
-    assert!(flags >= 0);
-    // SAFETY: the descriptor and flag combination are valid.
-    assert_eq!(
-        unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) },
-        0
-    );
-}
-
-fn read_until(file: &mut File, output: &mut Vec<u8>, needle: &str, timeout: Duration) {
-    read_until_from(file, output, 0, needle, timeout);
-}
-
-fn read_until_from(
-    file: &mut File,
-    output: &mut Vec<u8>,
-    offset: usize,
-    needle: &str,
-    timeout: Duration,
-) {
-    let deadline = Instant::now() + timeout;
-    loop {
-        read_available(file, output);
-        if String::from_utf8_lossy(&output[offset..]).contains(needle) {
-            return;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "timed out waiting for {needle:?}; recent output: {}",
-            String::from_utf8_lossy(&output[output.len().saturating_sub(4096)..])
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
 }
