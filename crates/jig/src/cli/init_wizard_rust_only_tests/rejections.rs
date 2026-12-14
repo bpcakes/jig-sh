@@ -1,10 +1,22 @@
-use super::*;
+use std::fs;
+
+use tempfile::tempdir;
+
+use super::{PRESETS, prepare};
+
+fn incompatible_error(preset: &str, input: &str) -> String {
+    format!(
+        "--preset {preset} cannot be combined with incompatible input `{input}`; remove that input or select a matching preset"
+    )
+}
 
 #[test]
-fn rust_cli_rejects_every_incompatible_cli_family() {
+fn rejects_every_incompatible_cli_family() {
     let cases: &[(&[&str], &str)] = &[
         (&["--db", "none"], "--db"),
+        (&["--metrics", "none"], "--metrics"),
         (&["--metrics", "otlp"], "--metrics"),
+        (&["--jobs", "runledger"], "--jobs"),
         (&["--jobs", "none"], "--jobs"),
         (&["--frontend", "web"], "--frontend"),
         (&["--frontends", "web"], "--frontends"),
@@ -44,26 +56,18 @@ fn rust_cli_rejects_every_incompatible_cli_family() {
     ];
 
     for (extra, expected) in cases {
-        let mut args = vec![
-            "jig",
-            "init",
-            "ExampleCli",
-            "--preset",
-            "rust-cli",
-            "--no-input",
-            "--no-vault",
-        ];
-        args.extend_from_slice(extra);
-        let mut opts = init_opts(&args);
-
-        let error = prepare(&mut opts).unwrap_err().to_string();
-
-        assert_eq!(error, incompatible_error(expected), "{extra:?}");
+        let mut flags = vec!["--no-input"];
+        flags.extend_from_slice(extra);
+        for case in PRESETS {
+            let mut opts = case.options("ExampleProject", &flags);
+            let error = prepare(&mut opts).unwrap_err().to_string();
+            assert_eq!(error, incompatible_error(case.flag, expected), "{extra:?}");
+        }
     }
 }
 
 #[test]
-fn rust_cli_rejects_every_incompatible_answer_file_family() {
+fn rejects_every_incompatible_answer_file_family() {
     let cases = [
         (
             "harness_footprint = \"minimal\"\n",
@@ -148,6 +152,10 @@ fn rust_cli_rejects_every_incompatible_answer_file_family() {
         ),
         ("[work]\n", "unknown top-level answer key `work`"),
         (
+            "[work]\nrequired_gates = []\n",
+            "unknown top-level answer key `work`",
+        ),
+        (
             "unexpected_shape_authority = true\n",
             "unknown top-level answer key `unexpected_shape_authority`",
         ),
@@ -157,49 +165,31 @@ fn rust_cli_rejects_every_incompatible_answer_file_family() {
     for (index, (body, expected)) in cases.into_iter().enumerate() {
         let answers = temp.path().join(format!("answers-{index}.toml"));
         fs::write(&answers, body).unwrap();
-        let mut opts = init_opts(&[
-            "jig",
-            "init",
-            "ExampleCli",
-            "--preset",
-            "rust-cli",
-            "--answers-file",
-            answers.to_str().unwrap(),
-            "--no-input",
-            "--no-vault",
-        ]);
-
-        let error = prepare(&mut opts).unwrap_err().to_string();
-
-        assert_eq!(error, incompatible_error(expected), "{body}");
+        for case in PRESETS {
+            let mut opts = case.with_answers("ExampleProject", &answers);
+            let error = prepare(&mut opts).unwrap_err().to_string();
+            assert_eq!(error, incompatible_error(case.flag, expected), "{body}");
+        }
     }
 }
 
 #[test]
-fn rust_cli_answer_parse_errors_still_name_the_selected_preset_and_field() {
+fn answer_parse_errors_still_name_the_selected_preset_and_field() {
     let temp = tempdir().unwrap();
     let answers = temp.path().join("answers.toml");
     fs::write(&answers, "[dev]\nproxy_por = 2455\n").unwrap();
-    let mut opts = init_opts(&[
-        "jig",
-        "init",
-        "ExampleCli",
-        "--preset",
-        "rust-cli",
-        "--answers-file",
-        answers.to_str().unwrap(),
-        "--no-input",
-        "--no-vault",
-    ]);
+    for case in PRESETS {
+        let mut opts = case.with_answers("ExampleProject", &answers);
 
-    let error = prepare(&mut opts).unwrap_err().to_string();
+        let error = prepare(&mut opts).unwrap_err().to_string();
 
-    assert!(error.contains("rust-cli"), "{error}");
-    assert!(error.contains("proxy_por"), "{error}");
+        assert!(error.contains(case.flag), "{error}");
+        assert!(error.contains("proxy_por"), "{error}");
+    }
 }
 
 #[test]
-fn rust_cli_treats_normalized_empty_optional_strings_as_absent() {
+fn treats_normalized_empty_optional_strings_as_absent() {
     let temp = tempdir().unwrap();
     let answers = temp.path().join("answers.toml");
     fs::write(
@@ -225,17 +215,9 @@ dev_command = ""
 "#,
     )
     .unwrap();
-    let mut opts = init_opts(&[
-        "jig",
-        "init",
-        "ExampleCli",
-        "--preset",
-        "rust-cli",
-        "--answers-file",
-        answers.to_str().unwrap(),
-        "--no-input",
-        "--no-vault",
-    ]);
+    for case in PRESETS {
+        let mut opts = case.with_answers("ExampleProject", &answers);
 
-    prepare(&mut opts).unwrap();
+        prepare(&mut opts).unwrap();
+    }
 }
