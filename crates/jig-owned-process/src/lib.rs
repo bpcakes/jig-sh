@@ -23,5 +23,8 @@ pub use process::{
 
 #[cfg(test)]
 mod test_env;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-mod test_process;
+#[cfg(all(
+    any(test, feature = "test-support"),
+    any(target_os = "linux", target_os = "macos")
+))]
+pub mod test_process;

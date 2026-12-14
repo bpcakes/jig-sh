@@ -1,9 +1,12 @@
+//! Helpers for publishing and checking the identities of test subprocesses.
+//! Enabled for the owning crate's tests and dependents using `test-support`.
+
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug)]
-pub(crate) struct TestProcessIdentity {
+pub struct TestProcessIdentity {
     pid: libc::pid_t,
     start_token: String,
 }
@@ -15,7 +18,7 @@ struct TestProcessSnapshot {
 }
 
 impl TestProcessIdentity {
-    pub(crate) fn capture(pid: libc::pid_t) -> Option<Self> {
+    pub fn capture(pid: libc::pid_t) -> Option<Self> {
         let snapshot = test_process_snapshot(pid)?;
         (!snapshot.zombie).then_some(Self {
             pid,
@@ -23,11 +26,11 @@ impl TestProcessIdentity {
         })
     }
 
-    pub(crate) fn capture_current() -> Option<Self> {
+    pub fn capture_current() -> Option<Self> {
         Self::capture(std::process::id().try_into().ok()?)
     }
 
-    pub(crate) fn from_marker(marker: &str) -> Option<Self> {
+    fn from_marker(marker: &str) -> Option<Self> {
         let mut fields = marker.split_whitespace();
         let pid = fields.next()?.parse().ok()?;
         let start_token = fields.next()?.to_owned();
@@ -86,7 +89,7 @@ fn test_process_snapshot(pid: libc::pid_t) -> Option<TestProcessSnapshot> {
     })
 }
 
-pub(crate) fn publish_test_process_identity(path: &Path, identity: &TestProcessIdentity) {
+pub fn publish_test_process_identity(path: &Path, identity: &TestProcessIdentity) {
     let temporary = path.with_extension(format!("tmp.{}", std::process::id()));
     fs::write(
         &temporary,
@@ -96,13 +99,13 @@ pub(crate) fn publish_test_process_identity(path: &Path, identity: &TestProcessI
     fs::rename(&temporary, path).unwrap();
 }
 
-pub(crate) fn read_test_process_identity(path: &Path) -> TestProcessIdentity {
+pub fn read_test_process_identity(path: &Path) -> TestProcessIdentity {
     wait_for_test_file(path);
     TestProcessIdentity::from_marker(&fs::read_to_string(path).unwrap())
         .expect("test-process marker contains an exact PID/start identity")
 }
 
-fn wait_for_test_file(path: &Path) {
+pub fn wait_for_test_file(path: &Path) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !path.exists() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
@@ -114,7 +117,7 @@ fn wait_for_test_file(path: &Path) {
     );
 }
 
-pub(crate) fn terminate_and_confirm_test_process(identity: &TestProcessIdentity) {
+pub fn terminate_and_confirm_test_process(identity: &TestProcessIdentity) {
     if identity.is_live() {
         // SAFETY: the start token was rechecked immediately before signalling,
         // so this PID still identifies the exact process published by the test.
@@ -136,7 +139,7 @@ pub(crate) fn terminate_and_confirm_test_process(identity: &TestProcessIdentity)
     );
 }
 
-pub(crate) fn assert_test_process_stopped(identity: &TestProcessIdentity) {
+pub fn assert_test_process_stopped(identity: &TestProcessIdentity) {
     wait_until_stopped(identity);
     if identity.is_live() {
         terminate_and_confirm_test_process(identity);
@@ -159,4 +162,17 @@ fn marker_parser_rejects_pid_only_and_extra_fields() {
     assert!(TestProcessIdentity::from_marker("73").is_none());
     assert!(TestProcessIdentity::from_marker("73 linux:9 extra").is_none());
     assert!(TestProcessIdentity::from_marker("73 linux:9").is_some());
+}
+
+#[test]
+fn marker_round_trip_preserves_the_live_process_identity() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("child");
+    let original = TestProcessIdentity::capture_current().unwrap();
+    publish_test_process_identity(&path, &original);
+
+    let observed = read_test_process_identity(&path);
+    assert_eq!(observed.pid, original.pid);
+    assert_eq!(observed.start_token, original.start_token);
+    assert!(observed.is_live());
 }

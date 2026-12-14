@@ -52,7 +52,7 @@ mod signal_supervision;
 #[cfg(test)]
 use jig_context::test_support as test_env;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-mod test_process;
+use jig_owned_process::test_process;
 
 // Shared protocol between generated optional Cargo command defaults and
 // `work check`: keep this prefix stable unless both sides change.
