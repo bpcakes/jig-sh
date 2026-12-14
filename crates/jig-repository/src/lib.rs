@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 
 use jig_context::{CommandTimeout, MAX_COMMAND_TIMEOUT_SECONDS, RepoContext};
 
+pub use dependencies::validate_read_only_check_closure;
 pub use inspect::{InspectRequest, inspect_repository};
 pub use planner::{
     PlanRunRequest, plan_action_run_with_cancellation, plan_run_with_cancellation,
@@ -27,6 +28,7 @@ pub use planner::{plan_action_run, plan_run, validate_run_plan};
 
 pub mod cargo_discovery;
 mod cargo_impact;
+mod dependencies;
 mod native_input;
 pub use native_input::{prepare_file_budget_input_v1, read_policy_bytes};
 
@@ -104,76 +106,6 @@ fn parse_selector_part<T>(
     }
 }
 
-pub fn validate_read_only_check_closure<'a, 'b>(
-    actions: impl IntoIterator<Item = &'a ActionSpec>,
-    targets: impl IntoIterator<Item = &'b TargetId>,
-) -> Result<()> {
-    let mut actions_by_target = BTreeMap::new();
-    for action in actions {
-        if actions_by_target
-            .insert(action.target.clone(), action)
-            .is_some()
-        {
-            bail!("duplicate target '{}'", action.target);
-        }
-    }
-
-    let mut pending = targets.into_iter().cloned().collect::<Vec<_>>();
-    let mut seen = BTreeSet::new();
-    while let Some(target) = pending.pop() {
-        if !seen.insert(target.clone()) {
-            continue;
-        }
-        let action = actions_by_target
-            .get(&target)
-            .ok_or_else(|| anyhow::anyhow!("selected target '{target}' is not defined"))?;
-        if action.intent != ActionIntent::Check
-            || !action.effects.contains(&ActionEffect::ReadOnly)
-            || action.effects.contains(&ActionEffect::Worktree)
-            || action.effects.contains(&ActionEffect::External)
-        {
-            bail!(
-                "target '{target}' is not a read-only check; use the action-specific command or `jig run` with `--approve-effect` for {:?} actions with {:?} effects",
-                action.intent,
-                action.effects
-            );
-        }
-        pending.extend(action.depends_on.iter().cloned());
-    }
-
-    let mut remaining = seen;
-    let mut completed = BTreeSet::new();
-    while !remaining.is_empty() {
-        let ready = remaining
-            .iter()
-            .filter(|target| {
-                actions_by_target
-                    .get(*target)
-                    .expect("check closure targets must remain defined")
-                    .depends_on
-                    .iter()
-                    .all(|dependency| completed.contains(dependency))
-            })
-            .cloned()
-            .collect::<Vec<_>>();
-        if ready.is_empty() {
-            bail!(
-                "action dependency cycle among: {}",
-                remaining
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            );
-        }
-        for target in ready {
-            remaining.remove(&target);
-            completed.insert(target);
-        }
-    }
-    Ok(())
-}
-
 /// The one version-neutral repository view consumed by planning and inspection.
 #[derive(Clone, Debug)]
 pub struct RepositoryCatalog {
@@ -243,7 +175,9 @@ impl RepositoryCatalog {
                 bail!("duplicate component id '{}'", component.id);
             }
         }
-        validate_component_dependencies(&components)?;
+        dependencies::validate("component", "component", &components, |spec| {
+            &spec.depends_on
+        })?;
 
         let mut actions = BTreeMap::new();
         let mut aliases = BTreeMap::new();
@@ -301,7 +235,7 @@ impl RepositoryCatalog {
                 &action.legacy_aliases,
             )?;
         }
-        validate_action_dependencies(&actions)?;
+        dependencies::validate("target", "action", &actions, |spec| &spec.depends_on)?;
         jig_context::native_migration_backend(component_specs, action_specs)?;
         affected::validate_native_path_policy(&components, &actions, affected_ignore)?;
 
@@ -551,122 +485,6 @@ fn validate_action_working_directories(root: &Path, actions: &[ActionSpec]) -> R
                     action.target, working_directory
                 )
             })?;
-        }
-    }
-    Ok(())
-}
-
-fn validate_component_dependencies(
-    components: &BTreeMap<ComponentId, ComponentSpec>,
-) -> Result<()> {
-    for component in components.values() {
-        let mut seen = BTreeSet::new();
-        for dependency in &component.depends_on {
-            if dependency == &component.id {
-                bail!("component '{}' cannot depend on itself", component.id);
-            }
-            if !components.contains_key(dependency) {
-                bail!(
-                    "component '{}' depends on unknown component '{}'",
-                    component.id,
-                    dependency
-                );
-            }
-            if !seen.insert(dependency) {
-                bail!(
-                    "component '{}' repeats dependency '{}'",
-                    component.id,
-                    dependency
-                );
-            }
-        }
-    }
-    validate_acyclic_dependencies("component", components, |component| &component.depends_on)
-}
-
-fn validate_action_dependencies(actions: &BTreeMap<TargetId, ActionSpec>) -> Result<()> {
-    for action in actions.values() {
-        let mut seen = BTreeSet::new();
-        for dependency in &action.depends_on {
-            if dependency == &action.target {
-                bail!("target '{}' cannot depend on itself", action.target);
-            }
-            if !actions.contains_key(dependency) {
-                bail!(
-                    "target '{}' depends on unknown target '{}'",
-                    action.target,
-                    dependency
-                );
-            }
-            if !seen.insert(dependency) {
-                bail!(
-                    "target '{}' repeats dependency '{}'",
-                    action.target,
-                    dependency
-                );
-            }
-        }
-    }
-    validate_acyclic_dependencies("action", actions, |action| &action.depends_on)
-}
-
-fn validate_acyclic_dependencies<K, V>(
-    kind: &str,
-    records: &BTreeMap<K, V>,
-    dependencies: impl Fn(&V) -> &[K],
-) -> Result<()>
-where
-    K: Clone + Ord + ToString,
-{
-    let mut remaining = records.keys().cloned().collect::<BTreeSet<_>>();
-    let mut completed = BTreeSet::new();
-    while !remaining.is_empty() {
-        let ready = remaining
-            .iter()
-            .filter(|id| {
-                dependencies(
-                    records
-                        .get(*id)
-                        .expect("dependency validation records must remain stable"),
-                )
-                .iter()
-                .all(|dependency| completed.contains(dependency))
-            })
-            .cloned()
-            .collect::<Vec<_>>();
-        if ready.is_empty() {
-            let mut current = remaining
-                .iter()
-                .next()
-                .expect("non-empty dependency graph must have a first record")
-                .clone();
-            let mut path = Vec::new();
-            let mut positions = BTreeMap::new();
-            loop {
-                if let Some(start) = positions.get(&current).copied() {
-                    let mut cycle = path[start..]
-                        .iter()
-                        .map(ToString::to_string)
-                        .collect::<Vec<_>>();
-                    cycle.push(current.to_string());
-                    bail!("{kind} dependency cycle: {}", cycle.join(" -> "));
-                }
-                positions.insert(current.clone(), path.len());
-                path.push(current.clone());
-                current = dependencies(
-                    records
-                        .get(&current)
-                        .expect("dependency validation records must remain stable"),
-                )
-                .iter()
-                .find(|dependency| remaining.contains(*dependency))
-                .expect("unresolved dependency records must point within the remaining graph")
-                .clone();
-            }
-        }
-        for id in ready {
-            remaining.remove(&id);
-            completed.insert(id);
         }
     }
     Ok(())

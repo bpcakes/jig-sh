@@ -287,6 +287,34 @@ fn affected_root_fallback_uses_the_most_specific_component() {
 }
 
 #[test]
+fn target_local_fallback_uses_all_and_only_the_deepest_eligible_roots() {
+    let mut catalog = generated_root_fixture();
+    catalog.contract_version = 7;
+    for component in catalog.components.values_mut() {
+        component.propagate_affected_to_dependents = false;
+    }
+    for action in catalog.actions.values_mut() {
+        action.inputs.clear();
+    }
+    let mut lint = check_action("web:lint".parse().unwrap(), "lint_command");
+    lint.inputs.push("apps/web/**/*.ts".into());
+    catalog.actions.insert(lint.target.clone(), lint);
+
+    assert_eq!(
+        target_names(&selected(&catalog, &["apps/web/README.md"])),
+        ["web:test"]
+    );
+    assert_eq!(
+        target_names(&selected(&catalog, &["apps/web/src/index.ts"])),
+        ["web:lint"]
+    );
+    assert_eq!(
+        target_names(&selected(&catalog, &["apps/web-extra/README.md"])),
+        ["api:test", "repo:contract"]
+    );
+}
+
+#[test]
 fn affected_unclaimed_paths_fail_closed_to_the_candidate_set() {
     let catalog = affected_fixture();
     let selection = selected(&catalog, &["notes/todo.txt"]);
@@ -411,16 +439,23 @@ fn affected_nested_build_manifests_select_the_root_backend_and_dependents() {
 
 #[test]
 fn affected_repository_authority_input_selects_every_candidate() {
-    let catalog = generated_root_fixture();
-    let path = ".jig.toml";
-    let selection = selected(&catalog, &[path]);
+    for version in [6, 7] {
+        let mut catalog = generated_root_fixture();
+        catalog.contract_version = version;
+        let path = ".jig.toml";
+        let selection = selected(&catalog, &[path]);
 
-    assert_eq!(
-        target_names(&selection),
-        ["api:test", "repo:contract", "web:test"]
-    );
-    for reasons in selection.values() {
-        assert!(reasons.contains(&SelectionReason::DirectInput { path: path.into() }));
+        assert_eq!(
+            target_names(&selection),
+            ["api:test", "repo:contract", "web:test"]
+        );
+        for reasons in selection.values() {
+            assert!(reasons.contains(&SelectionReason::DirectInput { path: path.into() }));
+            assert!(
+                reasons.batches.is_empty(),
+                "authority already has an explicit reason"
+            );
+        }
     }
 }
 

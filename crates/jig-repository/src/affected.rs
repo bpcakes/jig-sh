@@ -175,86 +175,34 @@ pub(super) fn select_affected_targets(
                 .iter()
                 .any(|matcher| matcher.is_match(path))
     });
-    let authority_paths = paths
-        .iter()
-        .filter(|path| REPOSITORY_AUTHORITY_INPUTS.contains(&path.as_str()))
-        .cloned()
-        .collect::<BTreeSet<_>>();
-    if catalog.contract_version() >= 7 {
-        return select_target_local_affected(
-            catalog,
+    // Repository authority affects everyone, independently of action globs
+    // and component ownership. Never count it a second time as a local input.
+    let (authority_paths, paths) = paths
+        .into_iter()
+        .partition::<BTreeSet<_>, _>(|path| REPOSITORY_AUTHORITY_INPUTS.contains(&path.as_str()));
+    if catalog.contract_version() < 7 {
+        let (components, unclaimed) = directly_affected_components(catalog, &matchers, &paths);
+        let propagated = propagated_reason_batches(catalog, &components)?;
+        let direct = direct_reason_batches(components)?;
+        return select_candidates(
             candidates,
-            &matchers,
-            paths,
             authority_paths,
+            unclaimed,
+            |target| direct.get(&target.component),
+            &propagated,
         );
     }
-    let (mut direct, mut unclaimed_paths) =
-        directly_affected_components(catalog, &matchers, &paths);
-    for path in &authority_paths {
-        unclaimed_paths.remove(path);
-        for direct_paths in direct.values_mut() {
-            direct_paths.remove(path);
-        }
-    }
-    direct.retain(|_, direct_paths| !direct_paths.is_empty());
-    let unclaimed_batch = (!unclaimed_paths.is_empty())
-        .then(|| {
-            SelectionReasonBatch::from_reasons(
-                unclaimed_paths
-                    .into_iter()
-                    .map(|path| SelectionReason::UnclaimedInput { path }),
-            )
-        })
-        .transpose()?;
-    let batches = affected_reason_batches(catalog, direct)?;
 
-    let mut selected = TargetSelection::new();
-    for (target, mut reasons) in candidates {
-        let mut affected = !authority_paths.is_empty() || unclaimed_batch.is_some();
-        for path in &authority_paths {
-            reasons.insert(SelectionReason::DirectInput { path: path.clone() });
-        }
-        if let Some(batch) = &unclaimed_batch {
-            reasons.attach(batch);
-        }
-        if let Some(batch) = batches.direct.get(&target.component) {
-            affected = true;
-            reasons.attach(batch);
-        }
-        if let Some(batches) = batches.propagated.get(&target.component) {
-            affected = true;
-            for batch in batches {
-                reasons.attach(batch);
-            }
-        }
-        if affected {
-            selected.insert(target, reasons);
-        }
-    }
-    Ok(selected)
-}
-
-fn select_target_local_affected(
-    catalog: &RepositoryCatalog,
-    candidates: TargetSelection,
-    matchers: &TargetInputMatcherV1,
-    paths: BTreeSet<String>,
-    authority_paths: BTreeSet<String>,
-) -> Result<TargetSelection> {
     let mut direct_targets = BTreeMap::<TargetId, BTreeSet<String>>::new();
     let mut direct_components = BTreeMap::<ComponentId, BTreeSet<String>>::new();
-    let mut unclaimed_paths = BTreeSet::new();
+    let mut unclaimed = BTreeSet::new();
     for path in paths {
-        if authority_paths.contains(&path) {
-            continue;
-        }
         let mut targets = matchers.matching_targets(&path);
         if targets.is_empty() {
-            targets = most_specific_inputless_targets(catalog, &path);
+            targets = matchers.inputless_targets(catalog, &path);
         }
         if targets.is_empty() {
-            unclaimed_paths.insert(path);
+            unclaimed.insert(path);
             continue;
         }
         for target in targets {
@@ -268,17 +216,42 @@ fn select_target_local_affected(
                 .insert(path.clone());
         }
     }
-    let direct_batches = direct_targets
+    let propagated = propagated_reason_batches(catalog, &direct_components)?;
+    let direct = direct_reason_batches(direct_targets)?;
+    select_candidates(
+        candidates,
+        authority_paths,
+        unclaimed,
+        |target| direct.get(target),
+        &propagated,
+    )
+}
+
+fn direct_reason_batches<K: Ord>(
+    matches: BTreeMap<K, BTreeSet<String>>,
+) -> Result<BTreeMap<K, Arc<SelectionReasonBatch>>> {
+    matches
         .into_iter()
-        .map(|(target, paths)| {
-            SelectionReasonBatch::from_reasons(
+        .map(|(id, paths)| {
+            let batch = SelectionReasonBatch::from_reasons(
                 paths
                     .into_iter()
                     .map(|path| SelectionReason::DirectInput { path }),
-            )
-            .map(|batch| (target, batch))
+            )?;
+            Ok((id, batch))
         })
-        .collect::<Result<BTreeMap<_, _>>>()?;
+        .collect()
+}
+
+type PropagatedBatches = BTreeMap<ComponentId, Vec<Arc<SelectionReasonBatch>>>;
+
+fn select_candidates<'a>(
+    candidates: TargetSelection,
+    authority_paths: BTreeSet<String>,
+    unclaimed_paths: BTreeSet<String>,
+    direct_batch: impl Fn(&TargetId) -> Option<&'a Arc<SelectionReasonBatch>>,
+    propagated: &PropagatedBatches,
+) -> Result<TargetSelection> {
     let unclaimed_batch = (!unclaimed_paths.is_empty())
         .then(|| {
             SelectionReasonBatch::from_reasons(
@@ -288,7 +261,6 @@ fn select_target_local_affected(
             )
         })
         .transpose()?;
-    let propagated = affected_reason_batches(catalog, direct_components)?.propagated;
 
     let mut selected = TargetSelection::new();
     for (target, mut reasons) in candidates {
@@ -299,7 +271,7 @@ fn select_target_local_affected(
         if let Some(batch) = &unclaimed_batch {
             reasons.attach(batch);
         }
-        if let Some(batch) = direct_batches.get(&target) {
+        if let Some(batch) = direct_batch(&target) {
             affected = true;
             reasons.attach(batch);
         }
@@ -314,43 +286,6 @@ fn select_target_local_affected(
         }
     }
     Ok(selected)
-}
-
-fn most_specific_inputless_targets(catalog: &RepositoryCatalog, path: &str) -> BTreeSet<TargetId> {
-    let inputless_by_component = catalog
-        .actions()
-        .filter(|action| action.inputs.is_empty())
-        .fold(
-            BTreeMap::<ComponentId, BTreeSet<TargetId>>::new(),
-            |mut map, action| {
-                map.entry(action.target.component.clone())
-                    .or_default()
-                    .insert(action.target.clone());
-                map
-            },
-        );
-    let maximum_depth = catalog
-        .components()
-        .filter(|component| {
-            inputless_by_component.contains_key(&component.id)
-                && root_contains(&component.root, path)
-        })
-        .map(|component| root_depth(&component.root))
-        .max();
-    catalog
-        .components()
-        .filter(|component| {
-            Some(root_depth(&component.root)) == maximum_depth
-                && root_contains(&component.root, path)
-        })
-        .flat_map(|component| {
-            inputless_by_component
-                .get(&component.id)
-                .into_iter()
-                .flatten()
-                .cloned()
-        })
-        .collect()
 }
 
 fn validate_component_root(component: &ComponentSpec) -> Result<()> {
@@ -483,7 +418,9 @@ fn directly_affected_components(
             .map(|target| target.component)
             .collect::<BTreeSet<_>>();
         let matched_components = if matched_components.is_empty() {
-            most_specific_component_roots(catalog, matchers, path)
+            most_specific_component_roots(catalog, path, |component| {
+                component.root != "." || !matchers.component_has_inputs(&component.id)
+            })
         } else {
             matched_components
         };
@@ -499,16 +436,13 @@ fn directly_affected_components(
 
 fn most_specific_component_roots(
     catalog: &RepositoryCatalog,
-    matchers: &TargetInputMatcherV1,
     path: &str,
+    eligible: impl Fn(&ComponentSpec) -> bool,
 ) -> BTreeSet<ComponentId> {
     let mut matches = Vec::new();
     let mut maximum_depth = None;
     for component in catalog.components() {
-        if !root_contains(&component.root, path) {
-            continue;
-        }
-        if component.root == "." && matchers.component_has_inputs(&component.id) {
+        if !eligible(component) || !root_contains(&component.root, path) {
             continue;
         }
         let depth = root_depth(&component.root);
@@ -522,7 +456,7 @@ fn most_specific_component_roots(
         .collect()
 }
 
-fn root_contains(root: &str, path: &str) -> bool {
+pub(super) fn root_contains(root: &str, path: &str) -> bool {
     root == "."
         || path == root
         || path
@@ -530,7 +464,7 @@ fn root_contains(root: &str, path: &str) -> bool {
             .is_some_and(|suffix| suffix.starts_with('/'))
 }
 
-fn root_depth(root: &str) -> usize {
+pub(super) fn root_depth(root: &str) -> usize {
     if root == "." {
         0
     } else {
@@ -538,15 +472,10 @@ fn root_depth(root: &str) -> usize {
     }
 }
 
-struct AffectedReasonBatches {
-    direct: BTreeMap<ComponentId, Arc<SelectionReasonBatch>>,
-    propagated: BTreeMap<ComponentId, Vec<Arc<SelectionReasonBatch>>>,
-}
-
-fn affected_reason_batches(
+fn propagated_reason_batches(
     catalog: &RepositoryCatalog,
-    direct: BTreeMap<ComponentId, BTreeSet<String>>,
-) -> Result<AffectedReasonBatches> {
+    direct: &BTreeMap<ComponentId, BTreeSet<String>>,
+) -> Result<PropagatedBatches> {
     let mut dependents = BTreeMap::<ComponentId, BTreeSet<ComponentId>>::new();
     for component in catalog.components() {
         for dependency in &component.depends_on {
@@ -557,26 +486,16 @@ fn affected_reason_batches(
         }
     }
 
-    let mut direct_batches = BTreeMap::new();
-    let mut propagated_batches = BTreeMap::<ComponentId, Vec<Arc<SelectionReasonBatch>>>::new();
+    let mut propagated_batches = PropagatedBatches::new();
     for (origin, paths) in direct {
-        direct_batches.insert(
-            origin.clone(),
-            SelectionReasonBatch::from_reasons(
-                paths
-                    .iter()
-                    .cloned()
-                    .map(|path| SelectionReason::DirectInput { path }),
-            )?,
-        );
-        let dependency_batch = SelectionReasonBatch::from_reasons(paths.into_iter().map(|path| {
+        let dependency_batch = SelectionReasonBatch::from_reasons(paths.iter().map(|path| {
             SelectionReason::ComponentDependency {
                 component: origin.clone(),
-                path: Some(path),
+                path: Some(path.clone()),
             }
         }))?;
         let mut seen = BTreeSet::from([origin.clone()]);
-        let mut pending = vec![origin];
+        let mut pending = vec![origin.clone()];
         while let Some(component_id) = pending.pop() {
             let component = catalog
                 .component(&component_id)
@@ -595,10 +514,7 @@ fn affected_reason_batches(
             }
         }
     }
-    Ok(AffectedReasonBatches {
-        direct: direct_batches,
-        propagated: propagated_batches,
-    })
+    Ok(propagated_batches)
 }
 
 #[cfg(test)]

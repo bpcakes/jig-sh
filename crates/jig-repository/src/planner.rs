@@ -15,6 +15,7 @@ use crate::source_identity::{
 };
 
 use super::cargo_impact::attach_cargo_impacts;
+use super::dependencies;
 use super::native_input::prepare_file_budget_input_v1;
 use super::{
     RepositoryCatalog,
@@ -367,15 +368,27 @@ fn plan_run_with_source_and_paths(
         selected = select_affected_targets(catalog, selected, changed_paths, observed_input_paths)?;
     }
     expand_action_dependencies(catalog, &mut selected)?;
-    match policy {
-        PlanningPolicy::ChecksOnly => validate_check_actions(catalog, selected.keys())?,
+    let layers = match policy {
+        PlanningPolicy::ChecksOnly => {
+            dependencies::read_only_check_layers(catalog.actions(), selected.keys())?
+        }
         PlanningPolicy::DeclaredActions => {
             validate_declared_action_selection(catalog, &request, selected.keys())?;
+            let graph = selected
+                .keys()
+                .map(|target| {
+                    let action = catalog.action(target).expect("selected targets must exist");
+                    (target, action.depends_on.as_slice())
+                })
+                .collect();
+            dependencies::action_layers(graph)?
         }
-    }
+    };
     let arguments = bind_action_arguments(catalog, selected.keys(), arguments)?;
-
-    let execution_layers = execution_layers(catalog, selected.keys())?;
+    let execution_layers = layers
+        .into_iter()
+        .map(|layer| layer.into_iter().cloned().collect())
+        .collect();
     let mut effects = BTreeSet::new();
     let mut targets = Vec::with_capacity(selected.len());
     for (target, reasons) in selected {
@@ -554,54 +567,6 @@ fn expand_action_dependencies(
         }
     }
     Ok(())
-}
-
-pub(super) fn validate_check_actions<'a>(
-    catalog: &RepositoryCatalog,
-    targets: impl Iterator<Item = &'a TargetId>,
-) -> Result<()> {
-    super::validate_read_only_check_closure(catalog.actions(), targets)
-}
-
-fn execution_layers<'a>(
-    catalog: &RepositoryCatalog,
-    targets: impl Iterator<Item = &'a TargetId>,
-) -> Result<Vec<Vec<TargetId>>> {
-    let targets = targets.cloned().collect::<BTreeSet<_>>();
-    let mut remaining = targets.clone();
-    let mut completed = BTreeSet::new();
-    let mut layers = Vec::new();
-    while !remaining.is_empty() {
-        let layer = remaining
-            .iter()
-            .filter(|target| {
-                catalog
-                    .action(target)
-                    .expect("selected targets must exist")
-                    .depends_on
-                    .iter()
-                    .filter(|dependency| targets.contains(*dependency))
-                    .all(|dependency| completed.contains(dependency))
-            })
-            .cloned()
-            .collect::<Vec<_>>();
-        if layer.is_empty() {
-            bail!(
-                "action dependency cycle among: {}",
-                remaining
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            );
-        }
-        for target in &layer {
-            remaining.remove(target);
-            completed.insert(target.clone());
-        }
-        layers.push(layer);
-    }
-    Ok(layers)
 }
 
 pub fn target_input_digest(
