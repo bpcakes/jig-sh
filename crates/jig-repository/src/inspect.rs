@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use anyhow::{Result, bail};
 use jig_context::RepoContext;
 use jig_contract::freshness::{
@@ -5,12 +7,12 @@ use jig_contract::freshness::{
     TargetFreshnessPolicyInspectionV1, TargetFreshnessPolicyModeV1,
 };
 use jig_contract::{
-    ActionEffect, ActionInputsPolicy, ActionIntent, ActionRunner, ActionSourceState, ComponentId,
-    ComponentSpec, FieldProvenance, ProfileId, ProfileSpec, ResultParser, TargetId,
+    ActionArgumentSpec, ActionEffect, ActionInputsPolicy, ActionIntent, ActionRunner,
+    ActionSourceState, ActionSpec, ComponentId, ComponentSpec, FieldProvenance, ProfileId,
+    ProfileSpec, ResultParser, TargetId,
 };
-use schemars::JsonSchema;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::surface::ResponseSurface;
 
@@ -27,192 +29,80 @@ pub enum InspectRequest {
     Profile(String),
 }
 
-#[derive(Clone, Debug, JsonSchema, Serialize)]
-#[serde(untagged)]
-pub enum CatalogInspection {
-    Workspace(WorkspaceInspection),
-    Components(ComponentsInspection),
-    Component(ComponentInspection),
-    Targets(TargetsInspection),
-    Target(TargetInspection),
-    Profiles(ProfilesInspection),
-    Profile(ProfileInspection),
+#[derive(Serialize)]
+struct CatalogInspection<'a> {
+    ok: bool,
+    schema_version: u32,
+    workspace: WorkspaceSummary<'a>,
+    #[serde(flatten)]
+    subject: Subject<'a>,
 }
 
-#[derive(Clone, Debug, JsonSchema, Serialize)]
-#[serde(untagged)]
-pub enum AgentCatalogInspection {
-    Workspace(AgentWorkspaceInspection),
-    Components(ComponentsInspection),
-    Component(AgentComponentInspection),
-    Targets(AgentTargetsInspection),
-    Target(AgentTargetInspection),
-    Profiles(ProfilesInspection),
-    Profile(ProfileInspection),
+#[derive(Serialize)]
+#[serde(tag = "command")]
+enum Subject<'a> {
+    #[serde(rename = "info workspace")]
+    Workspace {
+        components: Vec<&'a ComponentSpec>,
+        targets: Vec<TargetSummary<'a>>,
+        profiles: Vec<&'a ProfileSpec>,
+    },
+    #[serde(rename = "info components")]
+    Components {
+        components: Vec<ComponentSummary<'a>>,
+    },
+    #[serde(rename = "info component")]
+    Component {
+        component: &'a ComponentSpec,
+        targets: Vec<TargetSummary<'a>>,
+    },
+    #[serde(rename = "info targets")]
+    Targets { targets: Vec<TargetSummary<'a>> },
+    #[serde(rename = "info target")]
+    Target { target: TargetSummary<'a> },
+    #[serde(rename = "info profiles")]
+    Profiles {
+        default_check_profile: Option<&'a ProfileId>,
+        profiles: Vec<&'a ProfileSpec>,
+    },
+    #[serde(rename = "info profile")]
+    Profile {
+        profile: &'a ProfileSpec,
+        is_default_check_profile: bool,
+    },
 }
 
-impl CatalogInspection {
-    const fn command(&self) -> &'static str {
-        match self {
-            Self::Workspace(_) => "info workspace",
-            Self::Components(_) => "info components",
-            Self::Component(_) => "info component",
-            Self::Targets(_) => "info targets",
-            Self::Target(_) => "info target",
-            Self::Profiles(_) => "info profiles",
-            Self::Profile(_) => "info profile",
-        }
-    }
-}
-
-impl AgentCatalogInspection {
-    const fn command(&self) -> &'static str {
-        match self {
-            Self::Workspace(_) => "info workspace",
-            Self::Components(_) => "info components",
-            Self::Component(_) => "info component",
-            Self::Targets(_) => "info targets",
-            Self::Target(_) => "info target",
-            Self::Profiles(_) => "info profiles",
-            Self::Profile(_) => "info profile",
-        }
-    }
-}
-
-#[derive(Clone, Debug, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct WorkspaceInspection {
-    workspace: WorkspaceSummary,
-    components: Vec<ComponentSpec>,
-    targets: Vec<TargetSummary>,
-    profiles: Vec<ProfileSpec>,
-}
-
-#[derive(Clone, Debug, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentWorkspaceInspection {
-    workspace: WorkspaceSummary,
-    components: Vec<ComponentSpec>,
-    targets: Vec<AgentTargetSummary>,
-    profiles: Vec<ProfileSpec>,
-}
-
-#[derive(Clone, Debug, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ComponentsInspection {
-    workspace: WorkspaceSummary,
-    components: Vec<ComponentSummary>,
-}
-
-#[derive(Clone, Debug, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ComponentInspection {
-    workspace: WorkspaceSummary,
-    component: ComponentSpec,
-    targets: Vec<TargetSummary>,
-}
-
-#[derive(Clone, Debug, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentComponentInspection {
-    workspace: WorkspaceSummary,
-    component: ComponentSpec,
-    targets: Vec<AgentTargetSummary>,
-}
-
-#[derive(Clone, Debug, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct TargetsInspection {
-    workspace: WorkspaceSummary,
-    targets: Vec<TargetSummary>,
-}
-
-#[derive(Clone, Debug, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentTargetsInspection {
-    workspace: WorkspaceSummary,
-    targets: Vec<AgentTargetSummary>,
-}
-
-#[derive(Clone, Debug, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct TargetInspection {
-    workspace: WorkspaceSummary,
-    target: TargetSummary,
-}
-
-#[derive(Clone, Debug, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentTargetInspection {
-    workspace: WorkspaceSummary,
-    target: AgentTargetSummary,
-}
-
-#[derive(Clone, Debug, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProfilesInspection {
-    workspace: WorkspaceSummary,
-    default_check_profile: Option<ProfileId>,
-    profiles: Vec<ProfileSpec>,
-}
-
-#[derive(Clone, Debug, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProfileInspection {
-    workspace: WorkspaceSummary,
-    profile: ProfileSpec,
-    is_default_check_profile: bool,
-}
-
-#[derive(Clone, Debug, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-struct WorkspaceSummary {
-    name: String,
-    root: String,
+#[derive(Serialize)]
+struct WorkspaceSummary<'a> {
+    name: &'a str,
+    root: &'a str,
     contract_version: u32,
-    config_digest: String,
-    default_check_profile: Option<ProfileId>,
-    affected_ignore: Vec<String>,
+    config_digest: &'a str,
+    default_check_profile: Option<&'a ProfileId>,
+    affected_ignore: &'a [String],
 }
 
-#[derive(Clone, Debug, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-struct ComponentSummary {
-    component: ComponentSpec,
+#[derive(Serialize)]
+struct ComponentSummary<'a> {
+    component: &'a ComponentSpec,
     target_count: usize,
 }
 
-#[derive(Clone, Debug, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-struct TargetSummary {
-    id: TargetId,
-    description: Option<String>,
+#[derive(Serialize)]
+struct TargetSummary<'a> {
+    id: &'a TargetId,
+    description: Option<&'a str>,
     intent: ActionIntent,
-    effects: Vec<ActionEffect>,
-    runner: ActionRunner,
-    arguments: std::collections::BTreeMap<String, jig_contract::ActionArgumentSpec>,
-    inputs: Vec<String>,
-    depends_on: Vec<TargetId>,
+    effects: &'a [ActionEffect],
+    runner: &'a ActionRunner,
+    arguments: &'a BTreeMap<String, ActionArgumentSpec>,
+    inputs: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    freshness_policy: Option<TargetFreshnessPolicyInspectionV1>,
+    depends_on: &'a [TargetId],
     timeout_seconds: Option<u64>,
     result_parser: ResultParser,
-    legacy_aliases: Vec<String>,
-}
-
-#[derive(Clone, Debug, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-struct AgentTargetSummary {
-    id: TargetId,
-    description: Option<String>,
-    intent: ActionIntent,
-    effects: Vec<ActionEffect>,
-    runner: ActionRunner,
-    arguments: std::collections::BTreeMap<String, jig_contract::ActionArgumentSpec>,
-    inputs: Vec<String>,
-    freshness_policy: TargetFreshnessPolicyInspectionV1,
-    depends_on: Vec<TargetId>,
-    timeout_seconds: Option<u64>,
-    result_parser: ResultParser,
-    legacy_aliases: Vec<String>,
+    legacy_aliases: &'a [String],
 }
 
 pub fn inspect_repository(
@@ -220,310 +110,128 @@ pub fn inspect_repository(
     request: InspectRequest,
     surface: ResponseSurface,
 ) -> Result<Value> {
-    match surface {
-        ResponseSurface::Standard => inspection_value(inspect_repository_data(ctx, request)?),
-        ResponseSurface::AgentV1 => {
-            agent_inspection_value(inspect_repository_data_agent_v1(ctx, request)?)
-        }
-    }
-}
-
-fn inspection_value(inspection: CatalogInspection) -> Result<Value> {
-    let command = inspection.command();
-    let Value::Object(mut result) = serde_json::to_value(inspection)? else {
-        unreachable!("catalog inspection serializes as an object");
-    };
-    result.insert("ok".into(), json!(true));
-    result.insert("command".into(), json!(command));
-    result.insert("schema_version".into(), json!(1));
-    Ok(Value::Object(result))
-}
-
-fn agent_inspection_value(inspection: AgentCatalogInspection) -> Result<Value> {
-    let command = inspection.command();
-    let Value::Object(mut result) = serde_json::to_value(inspection)? else {
-        unreachable!("agent catalog inspection serializes as an object");
-    };
-    result.insert("ok".into(), json!(true));
-    result.insert("command".into(), json!(command));
-    result.insert("schema_version".into(), json!(1));
-    Ok(Value::Object(result))
-}
-
-pub fn inspect_repository_data(
-    ctx: &RepoContext,
-    request: InspectRequest,
-) -> Result<CatalogInspection> {
     let catalog = RepositoryCatalog::from_context(ctx)?;
-    inspect_catalog_data(
+    inspect_catalog(
         &catalog,
         ctx.repo_name(),
         &ctx.root().display().to_string(),
         request,
+        surface,
     )
 }
 
-pub fn inspect_repository_data_agent_v1(
-    ctx: &RepoContext,
-    request: InspectRequest,
-) -> Result<AgentCatalogInspection> {
-    let catalog = RepositoryCatalog::from_context(ctx)?;
-    inspect_catalog_data_agent_v1(
-        &catalog,
-        ctx.repo_name(),
-        &ctx.root().display().to_string(),
-        request,
-    )
-}
-
-#[cfg(test)]
 fn inspect_catalog(
     catalog: &RepositoryCatalog,
     workspace_name: &str,
     workspace_root: &str,
     request: InspectRequest,
+    surface: ResponseSurface,
 ) -> Result<Value> {
-    inspection_value(inspect_catalog_data(
-        catalog,
-        workspace_name,
-        workspace_root,
-        request,
-    )?)
-}
-
-#[cfg(test)]
-fn inspect_catalog_agent_v1(
-    catalog: &RepositoryCatalog,
-    workspace_name: &str,
-    workspace_root: &str,
-    request: InspectRequest,
-) -> Result<Value> {
-    agent_inspection_value(inspect_catalog_data_agent_v1(
-        catalog,
-        workspace_name,
-        workspace_root,
-        request,
-    )?)
-}
-
-fn inspect_catalog_data(
-    catalog: &RepositoryCatalog,
-    workspace_name: &str,
-    workspace_root: &str,
-    request: InspectRequest,
-) -> Result<CatalogInspection> {
-    match request {
-        InspectRequest::Workspace => Ok(CatalogInspection::Workspace(WorkspaceInspection {
-            workspace: workspace_value(catalog, workspace_name, workspace_root),
-            components: catalog.components().cloned().collect(),
-            targets: catalog
-                .actions()
-                .map(|action| target_value(catalog, action))
-                .collect(),
-            profiles: catalog.profiles().cloned().collect(),
-        })),
-        InspectRequest::Components => Ok(CatalogInspection::Components(ComponentsInspection {
-            workspace: workspace_value(catalog, workspace_name, workspace_root),
+    let target_summary = |action| target_value(catalog, action, surface);
+    let all_targets = || catalog.actions().map(target_summary).collect();
+    let subject = match request {
+        InspectRequest::Workspace => Subject::Workspace {
+            components: catalog.components().collect(),
+            targets: all_targets(),
+            profiles: catalog.profiles().collect(),
+        },
+        InspectRequest::Components => Subject::Components {
             components: catalog
                 .components()
-                .map(|component| component_value(catalog, component))
+                .map(|component| ComponentSummary {
+                    component,
+                    target_count: catalog
+                        .actions()
+                        .filter(|action| action.target.component == component.id)
+                        .count(),
+                })
                 .collect(),
-        })),
+        },
         InspectRequest::Component(id) => {
             let id = ComponentId::parse(id)?;
             let Some(component) = catalog.component(&id) else {
                 bail!("unknown component '{id}'");
             };
-            Ok(CatalogInspection::Component(ComponentInspection {
-                workspace: workspace_value(catalog, workspace_name, workspace_root),
-                component: component.clone(),
+            Subject::Component {
+                component,
                 targets: catalog
                     .actions()
                     .filter(|action| action.target.component == id)
-                    .map(|action| target_value(catalog, action))
+                    .map(target_summary)
                     .collect(),
-            }))
+            }
         }
-        InspectRequest::Targets => Ok(CatalogInspection::Targets(TargetsInspection {
-            workspace: workspace_value(catalog, workspace_name, workspace_root),
-            targets: catalog
-                .actions()
-                .map(|action| target_value(catalog, action))
-                .collect(),
-        })),
+        InspectRequest::Targets => Subject::Targets {
+            targets: all_targets(),
+        },
         InspectRequest::Target(target) => {
             let target: TargetId = target.parse()?;
             let Some(action) = catalog.action(&target) else {
                 bail!("unknown target '{target}'");
             };
-            Ok(CatalogInspection::Target(TargetInspection {
-                workspace: workspace_value(catalog, workspace_name, workspace_root),
-                target: target_value(catalog, action),
-            }))
+            Subject::Target {
+                target: target_summary(action),
+            }
         }
-        InspectRequest::Profiles => Ok(CatalogInspection::Profiles(ProfilesInspection {
-            workspace: workspace_value(catalog, workspace_name, workspace_root),
-            default_check_profile: catalog.default_check_profile().cloned(),
-            profiles: catalog.profiles().cloned().collect(),
-        })),
+        InspectRequest::Profiles => Subject::Profiles {
+            default_check_profile: catalog.default_check_profile(),
+            profiles: catalog.profiles().collect(),
+        },
         InspectRequest::Profile(profile) => {
             let profile = ProfileId::parse(profile)?;
             let Some(spec) = catalog.profile(&profile) else {
                 bail!("unknown profile '{profile}'");
             };
-            Ok(CatalogInspection::Profile(ProfileInspection {
-                workspace: workspace_value(catalog, workspace_name, workspace_root),
-                profile: spec.clone(),
+            Subject::Profile {
+                profile: spec,
                 is_default_check_profile: catalog.default_check_profile() == Some(&profile),
-            }))
+            }
         }
-    }
+    };
+    Ok(serde_json::to_value(CatalogInspection {
+        ok: true,
+        schema_version: 1,
+        workspace: WorkspaceSummary {
+            name: workspace_name,
+            root: workspace_root,
+            contract_version: catalog.contract_version(),
+            config_digest: catalog.config_digest(),
+            default_check_profile: catalog.default_check_profile(),
+            affected_ignore: catalog.affected_ignore(),
+        },
+        subject,
+    })?)
 }
 
-fn inspect_catalog_data_agent_v1(
-    catalog: &RepositoryCatalog,
-    workspace_name: &str,
-    workspace_root: &str,
-    request: InspectRequest,
-) -> Result<AgentCatalogInspection> {
-    match request {
-        InspectRequest::Workspace => Ok(AgentCatalogInspection::Workspace(
-            AgentWorkspaceInspection {
-                workspace: workspace_value(catalog, workspace_name, workspace_root),
-                components: catalog.components().cloned().collect(),
-                targets: catalog
-                    .actions()
-                    .map(|action| agent_target_value(catalog, action))
-                    .collect(),
-                profiles: catalog.profiles().cloned().collect(),
-            },
-        )),
-        InspectRequest::Components => {
-            Ok(AgentCatalogInspection::Components(ComponentsInspection {
-                workspace: workspace_value(catalog, workspace_name, workspace_root),
-                components: catalog
-                    .components()
-                    .map(|component| component_value(catalog, component))
-                    .collect(),
-            }))
-        }
-        InspectRequest::Component(id) => {
-            let id = ComponentId::parse(id)?;
-            let Some(component) = catalog.component(&id) else {
-                bail!("unknown component '{id}'");
-            };
-            Ok(AgentCatalogInspection::Component(
-                AgentComponentInspection {
-                    workspace: workspace_value(catalog, workspace_name, workspace_root),
-                    component: component.clone(),
-                    targets: catalog
-                        .actions()
-                        .filter(|action| action.target.component == id)
-                        .map(|action| agent_target_value(catalog, action))
-                        .collect(),
-                },
-            ))
-        }
-        InspectRequest::Targets => Ok(AgentCatalogInspection::Targets(AgentTargetsInspection {
-            workspace: workspace_value(catalog, workspace_name, workspace_root),
-            targets: catalog
-                .actions()
-                .map(|action| agent_target_value(catalog, action))
-                .collect(),
-        })),
-        InspectRequest::Target(target) => {
-            let target: TargetId = target.parse()?;
-            let Some(action) = catalog.action(&target) else {
-                bail!("unknown target '{target}'");
-            };
-            Ok(AgentCatalogInspection::Target(AgentTargetInspection {
-                workspace: workspace_value(catalog, workspace_name, workspace_root),
-                target: agent_target_value(catalog, action),
-            }))
-        }
-        InspectRequest::Profiles => Ok(AgentCatalogInspection::Profiles(ProfilesInspection {
-            workspace: workspace_value(catalog, workspace_name, workspace_root),
-            default_check_profile: catalog.default_check_profile().cloned(),
-            profiles: catalog.profiles().cloned().collect(),
-        })),
-        InspectRequest::Profile(profile) => {
-            let profile = ProfileId::parse(profile)?;
-            let Some(spec) = catalog.profile(&profile) else {
-                bail!("unknown profile '{profile}'");
-            };
-            Ok(AgentCatalogInspection::Profile(ProfileInspection {
-                workspace: workspace_value(catalog, workspace_name, workspace_root),
-                profile: spec.clone(),
-                is_default_check_profile: catalog.default_check_profile() == Some(&profile),
-            }))
-        }
-    }
-}
-
-fn workspace_value(
-    catalog: &RepositoryCatalog,
-    workspace_name: &str,
-    workspace_root: &str,
-) -> WorkspaceSummary {
-    WorkspaceSummary {
-        name: workspace_name.to_owned(),
-        root: workspace_root.to_owned(),
-        contract_version: catalog.contract_version(),
-        config_digest: catalog.config_digest().to_owned(),
-        default_check_profile: catalog.default_check_profile().cloned(),
-        affected_ignore: catalog.affected_ignore().to_vec(),
-    }
-}
-
-fn component_value(catalog: &RepositoryCatalog, component: &ComponentSpec) -> ComponentSummary {
-    ComponentSummary {
-        component: component.clone(),
-        target_count: catalog
-            .actions()
-            .filter(|action| action.target.component == component.id)
-            .count(),
-    }
-}
-
-fn target_value(catalog: &RepositoryCatalog, action: &jig_contract::ActionSpec) -> TargetSummary {
+fn target_value<'a>(
+    catalog: &'a RepositoryCatalog,
+    action: &'a ActionSpec,
+    surface: ResponseSurface,
+) -> TargetSummary<'a> {
     TargetSummary {
-        id: action.target.clone(),
-        description: action.description.clone(),
+        id: &action.target,
+        description: action.description.as_deref(),
         intent: action.intent,
-        effects: action.effects.clone(),
-        runner: action.runner.clone(),
-        arguments: action.arguments.clone(),
-        inputs: action.inputs.clone(),
-        depends_on: action.depends_on.clone(),
+        effects: &action.effects,
+        runner: &action.runner,
+        arguments: &action.arguments,
+        inputs: &action.inputs,
+        freshness_policy: match surface {
+            ResponseSurface::Standard => None,
+            ResponseSurface::AgentV1 => {
+                Some(freshness_policy_value(catalog.contract_version(), action))
+            }
+        },
+        depends_on: &action.depends_on,
         timeout_seconds: action.timeout_seconds,
         result_parser: action.result_parser,
-        legacy_aliases: catalog.aliases_for_target(&action.target).to_vec(),
-    }
-}
-
-fn agent_target_value(
-    catalog: &RepositoryCatalog,
-    action: &jig_contract::ActionSpec,
-) -> AgentTargetSummary {
-    AgentTargetSummary {
-        id: action.target.clone(),
-        description: action.description.clone(),
-        intent: action.intent,
-        effects: action.effects.clone(),
-        runner: action.runner.clone(),
-        arguments: action.arguments.clone(),
-        inputs: action.inputs.clone(),
-        freshness_policy: freshness_policy_value(catalog.contract_version(), action),
-        depends_on: action.depends_on.clone(),
-        timeout_seconds: action.timeout_seconds,
-        result_parser: action.result_parser,
-        legacy_aliases: catalog.aliases_for_target(&action.target).to_vec(),
+        legacy_aliases: catalog.aliases_for_target(&action.target),
     }
 }
 
 fn freshness_policy_value(
     contract_epoch: u32,
-    action: &jig_contract::ActionSpec,
+    action: &ActionSpec,
 ) -> TargetFreshnessPolicyInspectionV1 {
     if contract_epoch < TARGET_FRESHNESS_CONTRACT_VERSION {
         return TargetFreshnessPolicyInspectionV1 {
@@ -573,7 +281,7 @@ mod tests {
         ActionSpec, ComponentId, ComponentSpec, FieldProvenance, ProfileId, ProfileSpec, TargetId,
     };
 
-    use super::{InspectRequest, inspect_catalog, inspect_catalog_agent_v1};
+    use super::{InspectRequest, ResponseSurface, inspect_catalog};
     use crate::RepositoryCatalog;
 
     fn fixture() -> RepositoryCatalog {
@@ -691,6 +399,7 @@ mod tests {
             "ExampleProject",
             "/repo",
             InspectRequest::Component("api".into()),
+            ResponseSurface::Standard,
         )
         .unwrap();
         assert_eq!(component["component"]["id"], "api");
@@ -702,6 +411,7 @@ mod tests {
             "ExampleProject",
             "/repo",
             InspectRequest::Targets,
+            ResponseSurface::Standard,
         )
         .unwrap();
         assert_eq!(targets["targets"].as_array().unwrap().len(), 2);
@@ -714,6 +424,7 @@ mod tests {
             "ExampleProject",
             "/repo",
             InspectRequest::Target("worker:test".into()),
+            ResponseSurface::Standard,
         )
         .unwrap_err()
         .to_string();
@@ -721,25 +432,60 @@ mod tests {
     }
 
     #[test]
-    fn standard_projection_preserves_the_existing_target_shape() {
-        let target = inspect_catalog(
-            &freshness_fixture(),
-            "ExampleProject",
-            "/repo",
-            InspectRequest::Target("api:test".into()),
-        )
-        .unwrap();
+    fn inspection_surfaces_differ_only_in_target_freshness_policy() {
+        let catalog = freshness_fixture();
+        for (request, command) in [
+            (InspectRequest::Workspace, "info workspace"),
+            (InspectRequest::Components, "info components"),
+            (InspectRequest::Component("api".into()), "info component"),
+            (InspectRequest::Targets, "info targets"),
+            (InspectRequest::Target("api:test".into()), "info target"),
+            (InspectRequest::Profiles, "info profiles"),
+            (InspectRequest::Profile("verify".into()), "info profile"),
+        ] {
+            let inspect = |surface| {
+                inspect_catalog(
+                    &catalog,
+                    "ExampleProject",
+                    "/repo",
+                    request.clone(),
+                    surface,
+                )
+                .unwrap()
+            };
+            let standard = inspect(ResponseSurface::Standard);
+            assert_eq!(standard["ok"], true);
+            assert_eq!(standard["schema_version"], 1);
+            assert_eq!(standard["command"], command);
+            assert_eq!(standard["workspace"]["name"], "ExampleProject");
 
-        assert!(target["target"].get("freshness_policy").is_none());
+            let mut agent = inspect(ResponseSurface::AgentV1);
+            let strip_policy = |target: &mut serde_json::Value| {
+                let policy = target.as_object_mut().unwrap().remove("freshness_policy");
+                assert!(policy.unwrap().is_object(), "{command}");
+            };
+            if let Some(targets) = agent.get_mut("targets") {
+                targets
+                    .as_array_mut()
+                    .unwrap()
+                    .iter_mut()
+                    .for_each(strip_policy);
+            }
+            if let Some(target) = agent.get_mut("target") {
+                strip_policy(target);
+            }
+            assert_eq!(standard, agent, "{command}");
+        }
     }
 
     #[test]
     fn agent_projection_exposes_effective_policy_and_authored_defaulting() {
-        let targets = inspect_catalog_agent_v1(
+        let targets = inspect_catalog(
             &freshness_fixture(),
             "ExampleProject",
             "/repo",
             InspectRequest::Targets,
+            ResponseSurface::AgentV1,
         )
         .unwrap();
 
@@ -772,8 +518,14 @@ mod tests {
             InspectRequest::Targets,
             InspectRequest::Target("api:test".into()),
         ] {
-            let output =
-                inspect_catalog_agent_v1(&fixture(), "ExampleProject", "/repo", request).unwrap();
+            let output = inspect_catalog(
+                &fixture(),
+                "ExampleProject",
+                "/repo",
+                request,
+                ResponseSurface::AgentV1,
+            )
+            .unwrap();
             let policy = if let Some(target) = output.get("target") {
                 &target["freshness_policy"]
             } else {
