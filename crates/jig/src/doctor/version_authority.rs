@@ -397,22 +397,25 @@ fn root_cargo_manifest(path: &Path) -> std::result::Result<Option<toml::Value>, 
         .map_err(|error| format!("Could not parse {}: {error}", path.display()))
 }
 
+fn cargo_authority<'a>(
+    manifest: &'a toml::Value,
+    section: &str,
+    key: &str,
+) -> Option<&'a toml::Value> {
+    let lookup = |table: &'a toml::Value| table.get(section)?.get(key);
+    manifest
+        .get("workspace")
+        .and_then(lookup)
+        .or_else(|| lookup(manifest))
+}
+
 pub(super) fn cargo_rust_version_authority(
     path: &Path,
 ) -> std::result::Result<Option<NumericVersion>, String> {
     let Some(manifest) = root_cargo_manifest(path)? else {
         return Ok(None);
     };
-    let value = manifest
-        .get("workspace")
-        .and_then(|workspace| workspace.get("package"))
-        .and_then(|package| package.get("rust-version"))
-        .or_else(|| {
-            manifest
-                .get("package")
-                .and_then(|package| package.get("rust-version"))
-        });
-    let Some(value) = value else {
+    let Some(value) = cargo_authority(&manifest, "package", "rust-version") else {
         return Ok(None);
     };
     let version = value.as_str().ok_or_else(|| {
@@ -437,16 +440,7 @@ pub(super) fn cargo_sqlx_version_authority(
     let Some(manifest) = root_cargo_manifest(path)? else {
         return Ok(None);
     };
-    let value = manifest
-        .get("workspace")
-        .and_then(|workspace| workspace.get("dependencies"))
-        .and_then(|dependencies| dependencies.get("sqlx"))
-        .or_else(|| {
-            manifest
-                .get("dependencies")
-                .and_then(|dependencies| dependencies.get("sqlx"))
-        });
-    let Some(value) = value else {
+    let Some(value) = cargo_authority(&manifest, "dependencies", "sqlx") else {
         return Ok(None);
     };
     let requirement = value

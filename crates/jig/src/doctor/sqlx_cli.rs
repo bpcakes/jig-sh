@@ -3,7 +3,6 @@
 use std::path::Path;
 
 use jig_context::RepoContext;
-use serde_json::json;
 
 use super::cargo_sqlx::command_uses_cargo_sqlx;
 use super::check::{DoctorCheck, check};
@@ -11,7 +10,7 @@ use super::environment::{DoctorEnvironment, DoctorProcessControl};
 use super::programs::{required_command_programs, resolve_program};
 use super::sqlx_driver::{SqlxDriver, SqlxDriverResolution, configured_sqlx_driver};
 use super::sqlx_driver_probe::{SqlxProbeStyle, sqlx_probe_style, trusted_sqlx_probe_executable};
-use super::toolchains::version_probe_stdout;
+use super::toolchains::{invalid_version_authority, version_data, version_probe_stdout};
 use super::version_authority::{
     NumericVersion, VersionSeries, cargo_sqlx_version_authority, parse_numeric_version,
 };
@@ -29,79 +28,50 @@ pub(super) fn sqlx_cli_version_check(
         Ok(Some(required)) => required,
         Ok(None) => return None,
         Err(reason) => {
-            return Some(
-                check(
-                    "sqlx_cli",
-                    "SQLx CLI",
-                    true,
-                    false,
-                    "invalid authority",
-                    reason,
-                )
-                .with_fix(
-                    "Use one numeric SQLx dependency line in the root Cargo.toml, then run `scripts/jig doctor`.",
-                )
-                .with_data(json!({ "authority": authority_path.display().to_string() })),
-            );
+            return Some(invalid_version_authority(
+                "sqlx_cli",
+                "SQLx CLI",
+                &authority_path,
+                reason,
+                "Use one numeric SQLx dependency line in the root Cargo.toml, then run `scripts/jig doctor`.",
+            ));
         }
     };
     let command = ctx.command_for_key("sqlx_check_command").ok()?;
     let (program, style) = sqlx_cli_version_program(ctx.root(), command)?;
+    let failure = |status: &str, detail: String, fix: &str| {
+        check("sqlx_cli", "SQLx CLI", true, false, status, detail)
+            .with_fix(fix)
+            .with_data(version_data(&authority_path, required, None))
+    };
     let Some(resolution) =
         resolve_program(ctx.root(), &program, environment.search_path.as_deref())
     else {
-        return Some(
-            check(
-                "sqlx_cli",
-                "SQLx CLI",
-                true,
-                false,
-                "missing",
-                format!("SQLx CLI {required}.x is required, but {program} was not found on PATH"),
-            )
-            .with_fix(&sqlx_cli_version_fix(ctx, environment, required))
-            .with_data(json!({
-                "authority": authority_path.display().to_string(),
-                "required": required.to_string(),
-                "actual": null,
-            })),
-        );
+        return Some(failure(
+            "missing",
+            format!("SQLx CLI {required}.x is required, but {program} was not found on PATH"),
+            &sqlx_cli_version_fix(ctx, environment, required),
+        ));
     };
     let Some(executable) = trusted_sqlx_probe_executable(ctx.root(), &program, &resolution) else {
-        return Some(
-            check(
-                "sqlx_cli",
-                "SQLx CLI",
-                true,
-                false,
-                "unverified",
-                "Could not verify the SQLx CLI version because the configured executable is not a trusted bare PATH command",
-            )
-            .with_fix("Use a bare `sqlx` or `cargo sqlx` command, then rerun `scripts/jig doctor`.")
-            .with_data(json!({
-                "authority": authority_path.display().to_string(),
-                "required": required.to_string(),
-                "actual": null,
-            })),
-        );
+        return Some(failure(
+            "unverified",
+            "Could not verify the SQLx CLI version because the configured executable is not a trusted bare PATH command".into(),
+            "Use a bare `sqlx` or `cargo sqlx` command, then rerun `scripts/jig doctor`.",
+        ));
+    };
+    let unverified = |reason: &str, fix: &str| {
+        failure(
+            "unverified",
+            format!("Could not verify SQLx CLI {required}.x ({reason})"),
+            fix,
+        )
     };
     if let Some(reason) = process_control.unavailable_reason {
-        return Some(
-            check(
-                "sqlx_cli",
-                "SQLx CLI",
-                true,
-                false,
-                "unverified",
-                format!("Could not verify SQLx CLI {required}.x ({reason})"),
-            )
-            .with_fix("Run `scripts/jig doctor` again before starting database work.")
-            .with_data(json!({
-                "authority": authority_path.display().to_string(),
-                "required": required.to_string(),
-                "actual": null,
-            })),
-        );
+        return Some(unverified(
+            reason,
+            "Run `scripts/jig doctor` again before starting database work.",
+        ));
     }
     let actual = match probe_sqlx_cli_version(
         &executable,
@@ -112,22 +82,10 @@ pub(super) fn sqlx_cli_version_check(
     ) {
         Ok(actual) => actual,
         Err(reason) => {
-            return Some(
-                check(
-                    "sqlx_cli",
-                    "SQLx CLI",
-                    true,
-                    false,
-                    "unverified",
-                    format!("Could not verify SQLx CLI {required}.x ({reason})"),
-                )
-                .with_fix("Run `sqlx --version`, correct the installed CLI, then rerun `scripts/jig doctor`.")
-                .with_data(json!({
-                    "authority": authority_path.display().to_string(),
-                    "required": required.to_string(),
-                    "actual": null,
-                })),
-            );
+            return Some(unverified(
+                &reason,
+                "Run `sqlx --version`, correct the installed CLI, then rerun `scripts/jig doctor`.",
+            ));
         }
     };
     let compatible = required.contains(actual);
@@ -148,11 +106,7 @@ pub(super) fn sqlx_cli_version_check(
         },
         detail,
     )
-    .with_data(json!({
-        "authority": authority_path.display().to_string(),
-        "required": required.to_string(),
-        "actual": actual.to_string(),
-    }));
+    .with_data(version_data(&authority_path, required, Some(actual)));
     Some(if compatible {
         check
     } else {
