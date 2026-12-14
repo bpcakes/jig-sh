@@ -98,6 +98,7 @@ chrono.workspace = true
 jig-bootstrap = { workspace = true, features = ["test-support"] }
 jig-commands = { workspace = true, features = ["test-support"] }
 jig-context = { workspace = true, features = ["test-support"] }
+jig-owned-process = { workspace = true, features = ["test-support"] }
 jig-policy = { workspace = true, features = ["test-support"] }
 jig-repository = { workspace = true, features = ["test-support"] }
 jig-state = { workspace = true, features = ["test-support"] }

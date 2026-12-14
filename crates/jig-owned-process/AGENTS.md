@@ -12,6 +12,7 @@
 - `src/process/group_cleanup.rs`: signaling the pinned process group and, for confirmed cleanup, proving it is empty on Linux and macOS.
 - `src/process/interaction.rs`: cooperative stdin/stdout interaction with an owned child process.
 - `src/bash_environment.rs`: environment hygiene for Jig-owned Bash probes.
+- [Process test helpers](src/test_process.rs) publish and verify child identity markers for this crate and the CLI via the `test-support` feature.
 
 ## Edit here for X
 

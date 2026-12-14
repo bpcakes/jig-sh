@@ -12,6 +12,10 @@ documentation.workspace = true
 [lib]
 name = "jig_owned_process"
 
+[features]
+# Exact process identity markers shared with the CLI's process tests.
+test-support = []
+
 [dependencies]
 anyhow.workspace = true
 wait-timeout.workspace = true
