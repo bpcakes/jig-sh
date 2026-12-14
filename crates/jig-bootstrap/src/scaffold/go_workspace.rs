@@ -163,7 +163,7 @@ impl InitScaffoldPlan {
         let postgres_test_database_name =
             bounded_postgres_identifier(&format!("test_{}", self.module_name));
         json!({
-            "repo_name": self.repo_name,
+            "repo_name": self.package_name,
             "package_name": self.package_name,
             "go_module": backend.module,
             "go_backend_root": backend.component_root,

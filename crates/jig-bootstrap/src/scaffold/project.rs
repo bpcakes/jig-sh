@@ -1,9 +1,6 @@
 use jig_context::backend::{BackendLanguage, GoDatabase};
 
-use crate::{
-    APPLICATION_BACKEND_DEV_APP_NAME, DevApp, ScaffoldDb, ScaffoldJobs, ScaffoldMetrics,
-    ScaffoldPreset,
-};
+use crate::{APPLICATION_BACKEND_DEV_APP_NAME, DevApp, ScaffoldDb, ScaffoldJobs, ScaffoldMetrics};
 
 use super::frontend::FrontendScaffold;
 
@@ -177,17 +174,6 @@ pub(super) struct ReactScaffoldPlan {
     pub(super) custom_frontend_notices: Vec<String>,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub(super) struct ReactBackendRenderContext<'a> {
-    pub(super) preset: ScaffoldPreset,
-    pub(super) database: ScaffoldDb,
-    pub(super) metrics: ScaffoldMetrics,
-    pub(super) jobs: ScaffoldJobs,
-    pub(super) root: &'a str,
-    pub(super) migration_dir: &'a str,
-    pub(super) sqlx_metadata_dir: &'a str,
-}
-
 #[derive(Clone, Debug)]
 pub(super) struct RustScaffoldPlan {
     pub(super) database: ScaffoldDb,
@@ -209,7 +195,7 @@ pub(super) struct GoScaffoldPlan {
 mod tests {
     use tempfile::tempdir;
 
-    use crate::{AnswerOpts, ScaffoldOpts};
+    use crate::{AnswerOpts, ScaffoldOpts, ScaffoldPreset};
 
     use super::super::InitScaffoldPlan;
     use super::*;
@@ -252,6 +238,48 @@ mod tests {
         assert_eq!(go.identity(), ScaffoldIdentity::GoReact);
         assert_eq!(go.database(), ScaffoldDb::Postgres);
         assert_eq!(go.frontends().len(), 1);
+    }
+
+    #[test]
+    fn application_presets_share_frontend_order_notices_and_proxy_settings() {
+        for preset in [ScaffoldPreset::RustReact, ScaffoldPreset::GoReact] {
+            let opts = ScaffoldOpts {
+                preset: Some(preset),
+                frontends: vec![crate::parse_scaffold_frontend("portal").unwrap()],
+                frontend_list: vec![crate::parse_scaffold_frontend("landing").unwrap()],
+                ..ScaffoldOpts::default()
+            };
+            let answers = AnswerOpts {
+                repo_name: Some("ExampleProject".into()),
+                go_module: (preset == ScaffoldPreset::GoReact)
+                    .then(|| "example.com/ExampleProject".into()),
+                web_package_manager: Some("npm".into()),
+                dev_settings: Some(crate::DevSettingsAnswers {
+                    proxy_port: Some(1555),
+                    tld: Some("TEST".into()),
+                    ..Default::default()
+                }),
+                ..AnswerOpts::default()
+            };
+            let plan = InitScaffoldPlan::from_opts(&opts, &answers, tempdir().unwrap().path())
+                .unwrap()
+                .unwrap();
+            let react = plan.project.react().unwrap();
+            assert_eq!(
+                react
+                    .frontends
+                    .iter()
+                    .map(|app| app.name.as_str())
+                    .collect::<Vec<_>>(),
+                ["portal", "landing"]
+            );
+            assert_eq!(react.custom_frontend_notices.len(), 1);
+            assert!(react.custom_frontend_notices[0].contains("portal"));
+            assert_eq!(react.package_manager, "npm");
+            assert_eq!(react.repo_dns_label, "exampleproject");
+            assert_eq!(react.dev_proxy_port, 1555);
+            assert_eq!(react.dev_tld, "test");
+        }
     }
 
     #[test]
