@@ -1,7 +1,7 @@
 //! Frontend and development-server app declarations in the answers.
 
 use anyhow::Result;
-use jig_context::frontend_metadata::resolve_frontend_metadata;
+use jig_context::frontend_metadata::{default_dev_app_kind, resolve_frontend_metadata};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -87,10 +87,6 @@ pub(super) fn parse_frontend_app(value: &str) -> Result<FrontendApp, String> {
     super::answers::validate_frontend_apps(std::slice::from_ref(&app))
         .map_err(|error| error.to_string())?;
     Ok(app)
-}
-
-fn default_dev_app_kind() -> String {
-    "env-port".into()
 }
 
 const fn default_true() -> bool {

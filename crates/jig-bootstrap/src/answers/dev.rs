@@ -1,12 +1,14 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use anyhow::{Result, bail};
-use jig_context::{DevConfig, config_app_dirs_match, validate_dev_proxy_settings};
+use jig_context::frontend_metadata::{
+    is_supported_frontend_app_kind, validate_matching_dev_app_dir,
+};
+use jig_context::{DevConfig, validate_dev_proxy_settings};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    DevApp, DevSettingsAnswers, FrontendApp, is_safe_frontend_app_name,
-    is_supported_frontend_app_kind, validate_frontend_app_dir,
+    DevApp, DevSettingsAnswers, FrontendApp, is_safe_frontend_app_name, validate_frontend_app_dir,
 };
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -75,17 +77,15 @@ pub(super) fn resolve(
         RawDevAnswers::into_parts,
     );
     let settings = resolve_settings(Some(&settings_answers))?;
-    validate_dev_apps(&dev_apps)?;
-    validate_matching_frontend_dev_app_dirs(frontend_apps, &dev_apps)?;
-    let generated_frontend_dev_apps: Vec<FrontendApp> = frontend_apps
-        .iter()
-        .filter(|frontend_app| {
-            !dev_apps
-                .iter()
-                .any(|dev_app| dev_app.name == frontend_app.name)
-        })
-        .cloned()
-        .collect();
+    let configured = validate_dev_apps(&dev_apps)?;
+    let mut generated_frontend_dev_apps = Vec::new();
+    for app in frontend_apps {
+        if let Some(dev_app) = configured.get(app.name.as_str()) {
+            validate_matching_dev_app_dir(&app.name, &app.dir, dev_app.dir.as_deref())?;
+        } else {
+            generated_frontend_dev_apps.push(app.clone());
+        }
+    }
     jig_core::validate_dev_app_env_prefixes(
         dev_apps.iter().map(|app| app.name.as_str()).chain(
             generated_frontend_dev_apps
@@ -125,8 +125,8 @@ pub fn resolve_settings(answers: Option<&DevSettingsAnswers>) -> Result<Resolved
     })
 }
 
-fn validate_dev_apps(apps: &[DevApp]) -> Result<()> {
-    let mut names = HashSet::new();
+fn validate_dev_apps(apps: &[DevApp]) -> Result<HashMap<&str, &DevApp>> {
+    let mut by_name = HashMap::new();
     for app in apps {
         if !is_safe_frontend_app_name(&app.name) {
             bail!(
@@ -134,7 +134,7 @@ fn validate_dev_apps(apps: &[DevApp]) -> Result<()> {
                 app.name
             );
         }
-        if !names.insert(app.name.as_str()) {
+        if by_name.insert(app.name.as_str(), app).is_some() {
             bail!("Duplicate dev app name '{}'", app.name);
         }
         if !is_supported_frontend_app_kind(&app.kind) {
@@ -163,42 +163,38 @@ fn validate_dev_apps(apps: &[DevApp]) -> Result<()> {
             bail!("dev app '{}' port must be greater than 0", app.name);
         }
     }
-    Ok(())
-}
-
-fn validate_matching_frontend_dev_app_dirs(
-    frontend_apps: &[FrontendApp],
-    dev_apps: &[DevApp],
-) -> Result<()> {
-    for frontend_app in frontend_apps {
-        let Some(dev_app) = dev_apps.iter().find(|app| app.name == frontend_app.name) else {
-            continue;
-        };
-        match dev_app.dir.as_deref() {
-            Some(dev_dir) if config_app_dirs_match(dev_dir, &frontend_app.dir) => {}
-            Some(dev_dir) => {
-                bail!(
-                    "[dev.apps] entry '{}' uses dir '{}' but matching [[frontend_apps]] uses '{}'. Keep them aligned because [dev.apps] takes precedence for scripts/jig dev.",
-                    frontend_app.name,
-                    dev_dir,
-                    frontend_app.dir
-                );
-            }
-            None => {
-                bail!(
-                    "[dev.apps] entry '{}' matches [[frontend_apps]] and must set dir = '{}' because [dev.apps] takes precedence for scripts/jig dev.",
-                    frontend_app.name,
-                    frontend_app.dir
-                );
-            }
-        }
-    }
-    Ok(())
+    Ok(by_name)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_frontends_without_a_dev_entry_are_generated_in_declaration_order() {
+        let frontends = ["web", "docs", "admin"].map(|name| FrontendApp {
+            name: name.into(),
+            dir: format!("apps/{name}"),
+            coverage_threshold: 80,
+            kind: "vite".into(),
+            role: "spa".into(),
+        });
+        let raw: RawDevAnswers = toml::from_str(
+            r#"[[apps]]
+name = "docs"
+dir = "apps/docs"
+command = "npm run dev"
+"#,
+        )
+        .unwrap();
+
+        let resolved = resolve(&frontends, Some(raw)).unwrap();
+        assert_eq!(resolved.dev_apps[0].kind, "env-port");
+        assert_eq!(
+            resolved.generated_frontend_dev_apps,
+            [frontends[0].clone(), frontends[2].clone()]
+        );
+    }
 
     #[test]
     fn dev_proxy_settings_reject_invalid_ports_and_tlds_during_answer_resolution() {

@@ -1,3 +1,7 @@
+use jig_context::frontend_metadata::{
+    is_supported_frontend_app_kind, is_supported_frontend_app_role,
+};
+
 use super::*;
 
 pub(crate) fn validate_frontend_apps(apps: &[FrontendApp]) -> Result<()> {
@@ -36,14 +40,6 @@ pub(super) fn is_safe_frontend_app_name(value: &str) -> bool {
         && value
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
-}
-
-pub(super) fn is_supported_frontend_app_kind(value: &str) -> bool {
-    matches!(value, "vite" | "env-port")
-}
-
-pub(super) fn is_supported_frontend_app_role(value: &str) -> bool {
-    matches!(value, "spa" | "admin" | "astro")
 }
 
 pub(super) fn validate_frontend_app_dir(app_name: &str, value: &str) -> Result<()> {

@@ -1,4 +1,49 @@
+use anyhow::{Result, bail};
+
+use crate::repository_path::normalize_portable_repo_path;
+
 pub const DEFAULT_FRONTEND_APP_KIND: &str = "vite";
+
+/// Dev apps without an explicit kind use the generic port-based launcher.
+pub fn default_dev_app_kind() -> String {
+    "env-port".into()
+}
+
+pub fn is_supported_frontend_app_kind(value: &str) -> bool {
+    matches!(value, "vite" | "env-port")
+}
+
+pub fn is_supported_frontend_app_role(value: &str) -> bool {
+    matches!(value, "spa" | "admin" | "astro")
+}
+
+pub fn config_app_dirs_match(left: &str, right: &str) -> bool {
+    match (
+        normalize_portable_repo_path(left, "configured app dir"),
+        normalize_portable_repo_path(right, "configured app dir"),
+    ) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => false,
+    }
+}
+
+/// Check an explicit dev entry against the same-named frontend. The caller
+/// decides how to handle frontends with no corresponding dev entry.
+pub fn validate_matching_dev_app_dir(
+    name: &str,
+    frontend_dir: &str,
+    dev_dir: Option<&str>,
+) -> Result<()> {
+    match dev_dir {
+        Some(dir) if config_app_dirs_match(dir, frontend_dir) => Ok(()),
+        Some(dir) => bail!(
+            "[dev.apps] entry '{name}' uses dir '{dir}' but matching [[frontend_apps]] uses '{frontend_dir}'. Keep them aligned because [dev.apps] takes precedence for scripts/jig dev."
+        ),
+        None => bail!(
+            "[dev.apps] entry '{name}' matches [[frontend_apps]] and must set dir = '{frontend_dir}' because [dev.apps] takes precedence for scripts/jig dev."
+        ),
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ResolvedFrontendMetadata<'a> {

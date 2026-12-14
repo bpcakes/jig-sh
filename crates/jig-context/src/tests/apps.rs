@@ -138,6 +138,30 @@ command = "bun run dev"
 }
 
 #[test]
+fn explicit_dev_apps_must_cover_each_configured_frontend() {
+    let mut config: RepoConfig = toml::from_str(
+        r#"_src_path = "ExampleProject"
+_commit = "abc123"
+repo_name = "ExampleProject"
+default_branch = "main"
+frontend_apps = [{ name = "web", dir = "apps/web" }]
+"#,
+    )
+    .unwrap();
+    validate_dev_config(&config).unwrap();
+
+    config
+        .dev
+        .apps
+        .push(toml::from_str(r#"name = "api""#).unwrap());
+    let error = validate_dev_config(&config).unwrap_err().to_string();
+    assert!(
+        error.contains("Add a matching [[dev.apps]] entry for frontend app 'web'"),
+        "{error}"
+    );
+}
+
+#[test]
 fn matched_frontend_dev_app_requires_same_dir_at_config_load() {
     let config: RepoConfig = toml::from_str(
         r#"_src_path = "/tmp/template"

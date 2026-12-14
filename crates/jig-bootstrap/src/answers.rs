@@ -754,9 +754,7 @@ fn normalize_legacy_command_default(command: &mut Option<String>, legacy_default
 
 mod frontend_validation;
 pub(super) use self::frontend_validation::validate_frontend_apps;
-use self::frontend_validation::{
-    is_safe_frontend_app_name, is_supported_frontend_app_kind, validate_frontend_app_dir,
-};
+use self::frontend_validation::{is_safe_frontend_app_name, validate_frontend_app_dir};
 
 pub(super) fn web_install_command(package_manager: &str) -> &'static str {
     match package_manager {
