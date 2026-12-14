@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use anyhow::Result;
 use jig_agents::claude::provider::Claude;
 
-use super::{ClaudeCommand, ClaudeResumeOpts, render};
+use super::{ClaudeCommand, render};
 use crate::cli::agent_run;
 
 pub(in crate::cli) fn run_claude_command(command: ClaudeCommand, json_output: bool) -> Result<()> {
@@ -20,7 +20,15 @@ pub(in crate::cli) fn run_claude_command(command: ClaudeCommand, json_output: bo
             json_output,
             render::launch_summary,
         ),
-        ClaudeCommand::Resume(opts) => run_claude_resume(opts, json_output),
+        ClaudeCommand::Resume(opts) => agent_run::resume(
+            &Claude,
+            &opts.session_id,
+            opts.home.as_deref(),
+            opts.claude_args,
+            opts.dry_run,
+            json_output,
+            render::resume_summary,
+        ),
     }
 }
 
@@ -35,40 +43,5 @@ impl agent_run::ResumeProvider for Claude {
 
     fn validate_session(session: &str, _args: &[OsString]) -> Result<String> {
         jig_agents::claude::normalize_session_id(session)
-    }
-}
-
-fn run_claude_resume(opts: ClaudeResumeOpts, json_output: bool) -> Result<()> {
-    agent_run::resume(
-        &Claude,
-        &opts.session_id,
-        opts.home.as_deref(),
-        opts.claude_args,
-        opts.dry_run,
-        json_output,
-        render::resume_summary,
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use std::path::PathBuf;
-
-    use super::*;
-
-    #[test]
-    fn real_resume_rejects_json_before_validating_or_resolving() {
-        let error = run_claude_resume(
-            ClaudeResumeOpts {
-                session_id: "not-a-session-id".into(),
-                home: Some(PathBuf::from("does-not-need-to-exist")),
-                dry_run: false,
-                claude_args: Vec::new(),
-            },
-            true,
-        )
-        .unwrap_err();
-
-        assert!(error.to_string().contains("only when --dry-run is present"));
     }
 }

@@ -74,8 +74,13 @@ impl AgentProvider for Codex {
         command.args(args).env(super::CODEX_HOME_ENV, home);
         Ok(PreparedLaunch {
             launch_check: None,
+            report: super::command_dry_run_report(
+                "codex launch",
+                home,
+                command.get_program(),
+                args,
+            ),
             command,
-            report: super::dry_run_report(home, args),
             error_context: format!(
                 "Failed to launch {} with CODEX_HOME={}",
                 bin.to_string_lossy(),

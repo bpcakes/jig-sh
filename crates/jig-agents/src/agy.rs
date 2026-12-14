@@ -115,21 +115,14 @@ impl AgentProvider for Agy {
         let home = home.validate()?;
         let mut command = home.command();
         command.args(args);
-        let bin = command.get_program();
-        let representation_lossy = home.path().to_str().is_none()
-            || bin.to_str().is_none()
-            || command.get_args().any(|arg| arg.to_str().is_none());
-        let report = json!({
-            "schema_version": 1,
-            "ok": true,
-            "command": "agy launch",
-            "dry_run": true,
-            "home": home.path().to_string_lossy(),
-            "default_config": home.is_native(),
-            "agy_bin": bin.to_string_lossy(),
-            "args": command.get_args().map(|arg| arg.to_string_lossy()).collect::<Vec<_>>(),
-            "representation_lossy": representation_lossy,
-        });
+        let mut report = crate::agent_provider::command_report(
+            "agy launch",
+            home.path(),
+            "agy_bin",
+            command.get_program(),
+            command.get_args(),
+        );
+        report["default_config"] = home.is_native().into();
         let launch_check: Option<LaunchCheck> =
             if home.is_native() && home.resolved_session.is_none() {
                 None
