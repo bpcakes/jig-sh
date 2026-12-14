@@ -10,6 +10,9 @@ use jig_agents_tui::{ConfigurationHome, Home, HomeUpdate, InspectionSource};
 use super::output::{Render, emit};
 
 mod automatic;
+mod resume;
+
+pub(super) use resume::{ResumeProvider, resume};
 
 pub(super) fn homes<P: AgentProvider>(
     provider: &P,
@@ -52,7 +55,7 @@ pub(super) fn launch<P: AgentProvider>(
     json: bool,
     output: Render,
 ) -> Result<()> {
-    validate_launch::<P>(dry_run, json)?;
+    validate_output::<P>("launch", dry_run, json)?;
     if auto_select {
         if home.is_some() {
             bail!("--auto cannot be combined with HOME");
@@ -76,17 +79,17 @@ pub(super) fn launch<P: AgentProvider>(
     finish::<P>(provider.prepare(&home, args)?, dry_run, json, output)
 }
 
-pub(super) fn validate_launch<P: AgentProvider>(dry_run: bool, json: bool) -> Result<()> {
+fn validate_output<P: AgentProvider>(action: &str, dry_run: bool, json: bool) -> Result<()> {
     if json && !dry_run {
         bail!(
-            "--json can be used with `jig {} launch` only when --dry-run is present",
+            "--json can be used with `jig {} {action}` only when --dry-run is present",
             P::METADATA.command
         );
     }
     Ok(())
 }
 
-pub(super) fn finish<P: AgentProvider>(
+fn finish<P: AgentProvider>(
     mut prepared: PreparedLaunch,
     dry_run: bool,
     json: bool,
