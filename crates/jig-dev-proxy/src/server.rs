@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::convert::Infallible;
 use std::error::Error;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
@@ -14,18 +14,19 @@ use hyper::body::Incoming;
 use hyper::header::{CONNECTION, CONTENT_LENGTH, HeaderMap, HeaderName, HeaderValue, UPGRADE, VIA};
 #[cfg(test)]
 use hyper::header::{HOST, TRANSFER_ENCODING};
-use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode, Uri, Version};
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
-use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
+use hyper_util::rt::{TokioExecutor, TokioIo};
 use sha1::{Digest as _, Sha1};
 #[cfg(test)]
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
-use tokio::net::{TcpListener, TcpStream};
+#[cfg(test)]
+use tokio::net::TcpListener;
+use tokio::net::TcpStream;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
-use tokio::time::{sleep, timeout};
+use tokio::time::timeout;
 use tokio_rustls::TlsAcceptor;
 
 use crate::certs;
@@ -36,6 +37,7 @@ use crate::types::{ProxySettings, Route};
 mod backend;
 mod error_page;
 mod headers;
+mod listener;
 mod routing;
 mod tls;
 mod tunnel;
@@ -43,6 +45,7 @@ mod tunnel;
 use self::backend::*;
 use self::error_page::*;
 use self::headers::*;
+use self::listener::{bind_listener, serve_listener};
 use self::routing::*;
 use self::tls::*;
 use self::tunnel::tunnel_websocket;
@@ -52,19 +55,6 @@ type BoxBodyError = Box<dyn Error + Send + Sync>;
 type ClientBody = UnsyncBoxBody<Bytes, BoxBodyError>;
 type ProxyClient = Client<HttpConnector, ClientBody>;
 type TlsSignature = Option<(FileSignature, FileSignature)>;
-
-#[derive(Clone)]
-struct ConnectionPermit {
-    _permit: Arc<OwnedSemaphorePermit>,
-}
-
-impl ConnectionPermit {
-    fn new(permit: OwnedSemaphorePermit) -> Self {
-        Self {
-            _permit: Arc::new(permit),
-        }
-    }
-}
 
 #[derive(Clone)]
 struct ProxyLimits {
@@ -111,25 +101,16 @@ const MAX_BACKEND_HEADER_COUNT: usize = 1024;
 const MAX_BACKEND_REQUEST_BODY_BYTES: usize = 100 * 1024 * 1024;
 const MAX_BACKEND_DRAIN_BODY_BYTES: usize = 10 * 1024 * 1024;
 const MAX_CHUNK_HEADER_BYTES: usize = 8 * 1024;
-const HTTP2_MAX_CONCURRENT_STREAMS: u32 = 64;
-const HTTP2_MAX_FRAME_SIZE: u32 = 16 * 1024;
-const HTTP2_MAX_HEADER_LIST_SIZE: u32 = 64 * 1024;
-const HTTP2_KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(10);
-const HTTP2_KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(5);
 const BACKEND_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const BACKEND_HTTP_RESPONSE_TIMEOUT: Duration = Duration::from_secs(30);
 const BACKEND_BODY_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
-const HTTP1_HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
-const TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 const WEBSOCKET_BACKEND_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const WEBSOCKET_UPGRADE_TIMEOUT: Duration = Duration::from_secs(5);
 // Local HMR and dev-tool WebSockets can sit quiet for long stretches between
 // edits, so the tunnel idle window is intentionally longer than HTTP waits.
 const WEBSOCKET_TUNNEL_IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
-const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(100);
 const TLS_RELOAD_FILE_RETRY_DELAY: Duration = Duration::from_millis(25);
 const TLS_RELOAD_FILE_ATTEMPTS: usize = 3;
-const MAX_CONSECUTIVE_ACCEPT_ERRORS: u32 = 10;
 const MAX_PROXY_HOPS: u8 = 8;
 const TUNNEL_BUFFER_SIZE: usize = 16 * 1024;
 const VIA_VALUE: &str = "1.1 jig";
@@ -259,8 +240,9 @@ async fn run_bound(
             http2: https_port.is_some() && settings.http2,
         },
     };
-    let http = serve_http(
+    let http = serve_listener(
         http_listener,
+        None,
         route_cache.clone(),
         limits.clone(),
         listener_context.clone(),
@@ -274,7 +256,7 @@ async fn run_bound(
         };
         tokio::select! {
             result = http => result,
-            result = serve_https(listener, route_cache, tls_cache, limits, settings.http2, https_context) => result,
+            result = serve_listener(listener, Some(tls_cache), route_cache, limits, https_context) => result,
         }
     } else {
         http.await
@@ -296,20 +278,6 @@ fn clear_runtime_files_if_owned(store: &StateStore, owns_runtime: &AtomicBool) {
     if owns_runtime.swap(false, Ordering::SeqCst) {
         store.clear_runtime_files();
     }
-}
-
-async fn bind_listener(bind_host: &str, port: u16) -> Result<TcpListener> {
-    TcpListener::bind((bind_host, port))
-        .await
-        .map_err(|error| {
-            if port < 1024 && port != 0 && error.kind() == std::io::ErrorKind::PermissionDenied {
-                anyhow::anyhow!(
-                    "Failed to bind privileged port {port}: {error}. Choose a port >= 1024, run the proxy as a root-owned service, or grant the Jig binary bind privileges first. On Linux, use `sudo setcap 'cap_net_bind_service=+ep' <path-to-jig>` for the installed binary; on macOS, use a root LaunchDaemon or a local port-forward from 80/443 to an unprivileged Jig proxy port."
-                )
-            } else {
-                error.into()
-            }
-        })
 }
 
 #[derive(Clone)]
@@ -533,196 +501,6 @@ async fn current_tls_signature(store: &StateStore) -> Result<TlsSignature> {
     tokio::task::spawn_blocking(move || tls_signature(&store))
         .await
         .context("TLS certificate signature task failed")
-}
-
-async fn serve_http(
-    listener: TcpListener,
-    route_cache: RouteCache,
-    limits: ProxyLimits,
-    listener_context: ListenerContext,
-) -> Result<()> {
-    let mut consecutive_accept_errors = 0u32;
-    loop {
-        let Ok(permit) = limits.connections.clone().acquire_owned().await else {
-            bail!("jig proxy http connection limiter closed")
-        };
-        let (stream, remote_addr) = match listener.accept().await {
-            Ok(accepted) => accepted,
-            Err(error) => {
-                drop(permit);
-                consecutive_accept_errors += 1;
-                eprintln!("jig proxy http accept error: {error}");
-                if consecutive_accept_errors >= MAX_CONSECUTIVE_ACCEPT_ERRORS {
-                    bail!(
-                        "jig proxy http listener failed {consecutive_accept_errors} consecutive accepts; exiting"
-                    );
-                }
-                sleep(ACCEPT_ERROR_BACKOFF).await;
-                continue;
-            }
-        };
-        consecutive_accept_errors = 0;
-        let local_ip = stream
-            .local_addr()
-            .map(|addr| addr.ip())
-            .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
-        let route_cache = route_cache.clone();
-        let limits = limits.clone();
-        let listener_context = listener_context.clone();
-        tokio::spawn(async move {
-            // The permit intentionally spans construction and serving of the
-            // whole connection task, including upgraded connections.
-            #[allow(clippy::significant_drop_tightening)]
-            let _connection_permit = ConnectionPermit::new(permit);
-            let request_context = RequestContext {
-                remote_addr,
-                proxy_port: listener_context.proxy_port,
-                tls: false,
-                local_ip,
-                lan_ip: listener_context.lan_ip,
-                health_token: listener_context.health_token,
-                capabilities: listener_context.capabilities,
-            };
-            let service = service_fn(move |req| {
-                handle_request(
-                    req,
-                    request_context.clone(),
-                    route_cache.clone(),
-                    limits.clone(),
-                )
-            });
-            let io = TokioIo::new(stream);
-            let mut http1 = hyper::server::conn::http1::Builder::new();
-            http1.timer(TokioTimer::new());
-            http1.header_read_timeout(HTTP1_HEADER_READ_TIMEOUT);
-            // Keep HTTP/1 single-request so idle clients cannot pin connection permits.
-            http1.keep_alive(false);
-            let result = http1.serve_connection(io, service).with_upgrades().await;
-            if let Err(error) = result
-                && !is_disconnect_error(&error)
-            {
-                eprintln!("jig proxy http connection error: {error}");
-            }
-        });
-    }
-}
-
-async fn serve_https(
-    listener: TcpListener,
-    route_cache: RouteCache,
-    tls_cache: TlsCache,
-    limits: ProxyLimits,
-    http2: bool,
-    listener_context: ListenerContext,
-) -> Result<()> {
-    let mut consecutive_accept_errors = 0u32;
-    loop {
-        let Ok(permit) = limits.connections.clone().acquire_owned().await else {
-            bail!("jig proxy https connection limiter closed")
-        };
-        let (stream, remote_addr) = match listener.accept().await {
-            Ok(accepted) => accepted,
-            Err(error) => {
-                drop(permit);
-                consecutive_accept_errors += 1;
-                eprintln!("jig proxy https accept error: {error}");
-                if consecutive_accept_errors >= MAX_CONSECUTIVE_ACCEPT_ERRORS {
-                    bail!(
-                        "jig proxy https listener failed {consecutive_accept_errors} consecutive accepts; exiting"
-                    );
-                }
-                sleep(ACCEPT_ERROR_BACKOFF).await;
-                continue;
-            }
-        };
-        consecutive_accept_errors = 0;
-        let local_ip = stream
-            .local_addr()
-            .map(|addr| addr.ip())
-            .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
-        let route_cache = route_cache.clone();
-        let tls_cache = tls_cache.clone();
-        let limits = limits.clone();
-        let listener_context = listener_context.clone();
-        tokio::spawn(async move {
-            // This includes certificate reload and the first ClientHello, so
-            // stale or idle clients cannot pin connection permits indefinitely.
-            #[allow(clippy::significant_drop_tightening)]
-            let _connection_permit = ConnectionPermit::new(permit);
-            let handshake = async {
-                let tls = tls_cache
-                    .acceptor()
-                    .await
-                    .context("failed to load TLS certificate")?;
-                tls.accept(stream).await.context("TLS handshake failed")
-            };
-            let stream = match timeout(TLS_HANDSHAKE_TIMEOUT, handshake).await {
-                Ok(Ok(stream)) => stream,
-                Ok(Err(error)) => {
-                    eprintln!("jig proxy TLS handshake from {remote_addr} failed: {error}");
-                    return;
-                }
-                Err(_) => {
-                    eprintln!("jig proxy TLS handshake timed out");
-                    return;
-                }
-            };
-            let request_context = RequestContext {
-                remote_addr,
-                proxy_port: listener_context.proxy_port,
-                tls: true,
-                local_ip,
-                lan_ip: listener_context.lan_ip,
-                health_token: listener_context.health_token,
-                capabilities: listener_context.capabilities,
-            };
-            let service = service_fn(move |req| {
-                handle_request(
-                    req,
-                    request_context.clone(),
-                    route_cache.clone(),
-                    limits.clone(),
-                )
-            });
-            let io = TokioIo::new(stream);
-            if http2 {
-                let mut builder =
-                    hyper_util::server::conn::auto::Builder::new(TokioExecutor::new());
-                builder
-                    .http1()
-                    .timer(TokioTimer::new())
-                    .header_read_timeout(HTTP1_HEADER_READ_TIMEOUT)
-                    // HTTP/2 has explicit stream and keepalive limits below.
-                    .keep_alive(false);
-                builder
-                    .http2()
-                    .timer(TokioTimer::new())
-                    .max_concurrent_streams(Some(HTTP2_MAX_CONCURRENT_STREAMS))
-                    .keep_alive_interval(Some(HTTP2_KEEP_ALIVE_INTERVAL))
-                    .keep_alive_timeout(HTTP2_KEEP_ALIVE_TIMEOUT)
-                    .max_frame_size(Some(HTTP2_MAX_FRAME_SIZE))
-                    .max_header_list_size(HTTP2_MAX_HEADER_LIST_SIZE);
-                let result = builder.serve_connection_with_upgrades(io, service).await;
-                if let Err(error) = result
-                    && !is_disconnect_error(error.as_ref())
-                {
-                    eprintln!("jig proxy https connection error: {error}");
-                }
-            } else {
-                let mut http1 = hyper::server::conn::http1::Builder::new();
-                http1.timer(TokioTimer::new());
-                http1.header_read_timeout(HTTP1_HEADER_READ_TIMEOUT);
-                // Keep HTTP/1 single-request so idle clients cannot pin connection permits.
-                http1.keep_alive(false);
-                let result = http1.serve_connection(io, service).with_upgrades().await;
-                if let Err(error) = result
-                    && !is_disconnect_error(&error)
-                {
-                    eprintln!("jig proxy https connection error: {error}");
-                }
-            }
-        });
-    }
 }
 
 async fn handle_request(
