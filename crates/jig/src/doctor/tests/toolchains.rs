@@ -255,11 +255,11 @@ fn go_runtime_check_reports_a_missing_module_at_the_nested_component_root() {
 }
 #[cfg(unix)]
 #[test]
-fn missing_go_runtime_fix_uses_the_go_module_authority() {
+fn go_runtime_diagnostics_before_a_probe_use_the_go_module_authority() {
     let temp = tempdir().unwrap();
     let root = temp.path().join("repo");
-    let empty_bin = temp.path().join("bin");
-    fs::create_dir_all(&empty_bin).unwrap();
+    let bin = temp.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
     write_doctor_fixture(&root);
     configure_doctor_fixture_go_adapter(&root);
     fs::write(
@@ -271,17 +271,29 @@ fn missing_go_runtime_fix_uses_the_go_module_authority() {
 
     let check = go_runtime_check(
         &ctx,
-        &doctor_environment(&empty_bin, None),
+        &doctor_environment(&bin, None),
         DoctorProcessControl::allowed_without_signal_session(),
     )
     .unwrap();
 
     assert!(!check.ok);
     assert_eq!(check.status, "missing");
+    assert_eq!(check.data, json!({}));
     assert_eq!(
         check.fix.as_deref(),
         Some("Install or activate Go 1.28.1 or newer, then run `scripts/jig doctor`.")
     );
+
+    write_test_executable(&bin.join("go"), "#!/bin/sh\nexit 1\n");
+    let unverified = go_runtime_check(
+        &ctx,
+        &doctor_environment(&bin, None),
+        DoctorProcessControl::unavailable("fixture unavailable"),
+    )
+    .unwrap();
+    assert_eq!(unverified.status, "unverified");
+    assert_eq!(unverified.data, json!({}));
+    assert!(unverified.fix.is_none());
 }
 fn configure_doctor_fixture_go_adapter(root: &Path) {
     configure_doctor_fixture_go_adapter_at(root, ".");
@@ -412,4 +424,52 @@ fn write_frontend_doctor_fixture(root: &Path) {
     );
     fs::write(config_path, config).unwrap();
     fs::create_dir(root.join("web")).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn missing_and_unverified_runtimes_keep_their_own_version_diagnostics() {
+    let temp = tempdir().unwrap();
+    let root = temp.path().join("repo");
+    let bin = temp.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    write_frontend_doctor_fixture(&root);
+    write_workspace_version_manifest(&root, "1.94", None);
+    fs::write(root.join(".node-version"), "24.19.0\n").unwrap();
+    let ctx = RepoContext::load_from_root(root.clone()).unwrap();
+    let environment = doctor_environment(&bin, None);
+    let allowed = DoctorProcessControl::allowed_without_signal_session();
+    let unavailable = DoctorProcessControl::unavailable("fixture unavailable");
+
+    for (program, authority, required, work) in [
+        ("rustc", "Cargo.toml", "1.94.0", "Rust"),
+        ("node", ".node-version", "24.19.0", "frontend"),
+    ] {
+        let run = |control| match program {
+            "rustc" => rust_runtime_check(&ctx, &environment, control).unwrap(),
+            _ => node_runtime_check(&ctx, &environment, control).unwrap(),
+        };
+        let data = json!({"authority": root.join(authority), "required": required, "actual": null});
+        let missing = run(unavailable);
+        assert_eq!(missing.status, "missing");
+        assert_eq!(missing.data, data);
+        assert!(missing.fix.unwrap().contains(required));
+
+        write_test_executable(&bin.join(program), "#!/bin/sh\nexit 1\n");
+        let skipped = run(unavailable);
+        assert_eq!(skipped.status, "unverified");
+        assert_eq!(skipped.data, data);
+        assert!(skipped.detail.contains("fixture unavailable"));
+        assert!(skipped.fix.unwrap().contains(&format!("{work} work")));
+
+        let failed = run(allowed);
+        assert_eq!(failed.status, "unverified");
+        assert_eq!(failed.data, data);
+        assert!(
+            failed
+                .fix
+                .unwrap()
+                .contains(&format!("{program} --version"))
+        );
+    }
 }

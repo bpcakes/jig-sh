@@ -652,3 +652,33 @@ fn inactive_or_newer_contract_does_not_recommend_downgrade_repair() {
         assert!(!fix.contains(" adopt "));
     }
 }
+
+#[test]
+fn cache_advisories_limit_the_preview_but_keep_all_paths_in_order() {
+    let temp = tempdir().unwrap();
+    let cache = temp.path().join(".agent/.cache/jig");
+    for i in (0..10).rev() {
+        let dir = cache.join(format!("1.0.{i}")).join("bin");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join(format!("jig{}", std::env::consts::EXE_SUFFIX)),
+            "fixture",
+        )
+        .unwrap();
+        fs::create_dir(cache.join(format!(".jig-launcher-repair-{i}"))).unwrap();
+    }
+    let future =
+        SystemTime::now() + LAUNCHER_REPAIR_STAGING_DOCTOR_MIN_AGE + Duration::from_secs(1);
+    let staging = launcher_repair_staging_check_at(temp.path(), future).unwrap();
+    let legacy = legacy_version_cache_check(temp.path()).unwrap();
+    assert!(staging.data.get("cache_layout").is_none());
+    assert_eq!(legacy.data["cache_layout"], INSTALLER_CACHE_LAYOUT_MARKER);
+    for (advisory, prefix) in [(staging, ".jig-launcher-repair-"), (legacy, "1.0.")] {
+        let expected = (0..10)
+            .map(|i| cache.join(format!("{prefix}{i}")))
+            .collect::<Vec<_>>();
+        assert_eq!(advisory.data["paths"], serde_json::json!(expected));
+        assert!(advisory.detail.contains(&format!("{prefix}7, and 2 more")));
+        assert!(!advisory.detail.contains(&format!("{prefix}8")));
+    }
+}
