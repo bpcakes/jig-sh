@@ -573,16 +573,23 @@ impl InitPresetMetadata {
 }
 
 #[cfg(test)]
+fn init_opts(args: &[&str]) -> InitOpts {
+    use crate::cli::{Cli, CommandKind};
+    use clap::Parser;
+
+    match Cli::try_parse_from(args).unwrap().command {
+        CommandKind::Init(opts) => opts,
+        other => panic!("expected init command, got {other:?}"),
+    }
+}
+
+#[cfg(test)]
 #[path = "init_wizard_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "init_wizard_rust_library_tests.rs"]
-mod rust_library_tests;
-
-#[cfg(test)]
-#[path = "init_wizard_rust_cli_tests.rs"]
-mod rust_cli_tests;
+#[path = "init_wizard_rust_only_tests.rs"]
+mod rust_only_tests;
 
 #[cfg(test)]
 #[path = "init_wizard_discovery_tests.rs"]

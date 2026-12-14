@@ -1,17 +1,8 @@
 use std::{fs, io::Cursor};
 
-use clap::Parser;
 use tempfile::tempdir;
 
 use super::*;
-use crate::cli::{Cli, CommandKind};
-
-fn init_opts(args: &[&str]) -> InitOpts {
-    match Cli::try_parse_from(args).unwrap().command {
-        CommandKind::Init(opts) => opts,
-        other => panic!("expected init command, got {other:?}"),
-    }
-}
 
 #[test]
 fn bare_init_guides_preset_database_and_multiple_frontends() {

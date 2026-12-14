@@ -1,16 +1,6 @@
 use std::io::Cursor;
 
-use clap::Parser;
-
 use super::*;
-use crate::cli::{Cli, CommandKind};
-
-fn init_opts(args: &[&str]) -> InitOpts {
-    match Cli::try_parse_from(args).unwrap().command {
-        CommandKind::Init(opts) => opts,
-        other => panic!("expected init command, got {other:?}"),
-    }
-}
 
 fn prepare(opts: &mut InitOpts) -> String {
     let mut output = Vec::new();
