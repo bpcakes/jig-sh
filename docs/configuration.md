@@ -495,7 +495,7 @@ Codex `--profile` selects a configuration profile inside the chosen home; it doe
 
 Both the picker and `codex homes --usage` human output show quota remaining. Jig labels Codex windows whose reported durations are five hours and one week as `5h` and `weekly`, whether returned alone or together; unexpected durations show their duration without receiving a contradictory role. Other rate-limit buckets show their server-reported durations without imposing Codex-specific labels.
 
-The selected Codex account details and `codex homes --usage` also show **Banked resets**: the available reset count reported by Codex. Zero means none are available; `unknown` means Codex did not provide a valid count. Refresh the picker with `r` to fetch the latest count. Automatic selection uses banked resets to break ties in current headroom. Jig does not redeem them, add them to available quota, or change the picker's pace-based recommendation.
+The selected Codex account details and `codex homes --usage` also show **Banked resets**: the available reset count reported by Codex. Zero means none are available; `unknown` means Codex did not provide a valid count. Refresh the picker with `r` to fetch the latest count. Automatic selection considers banked resets after comparing scores, five-hour limit status and weekly balances. Jig does not redeem them, add them to available quota, or change the picker's pace-based recommendation.
 
 ## Claude Homes
 
@@ -551,7 +551,7 @@ Jig discovers directories without reading credentials. Alternate launches use `-
 
 Alternate launches check for agy 1.5.16 or later, which supports forced file login. Quota inspection requires agy 1.5.22 or later. Jig reads quotas with `agy usage --json`. The version and usage probes disable native auto-updates and ignore Bash startup settings so shell wrappers can return clean output. The launched session inherits the caller’s Bash settings. The picker loads quota in the background. You can select a profile while quota is unavailable. Before launch, the picker waits for the inspection worker to stop and reports an error if cleanup fails.
 
-`--auto` compares the most constrained window across all reported model pools, including Gemini and third-party models. When `AGY_ADC_AUTH`, `GEMINI_API_KEY`, or `AGY_LLM_GATEWAY_URL` is nonempty, the picker and `homes --usage` report per-profile quota as unavailable and skip quota probes. You can still select a home in the picker or pass HOME explicitly. Automatic selection requires all three overrides to be unset or empty.
+`--auto` compares the lowest hourly rate of weekly quota remaining across all reported model pools, including Gemini and third-party models. When `AGY_ADC_AUTH`, `GEMINI_API_KEY`, or `AGY_LLM_GATEWAY_URL` is nonempty, the picker and `homes --usage` report per-profile quota as unavailable and skip quota probes. You can still select a home in the picker or pass HOME explicitly. Automatic selection requires all three overrides to be unset or empty.
 
 `homes --usage` and the picker label a full window with a reset at the exact Unix epoch as `not started`. A later reset, even within the first second, represents an actual time. A missing or null reset leaves the reset time unknown and the reported balance eligible for comparison. `homes --usage` and the picker show the remaining count whenever agy provides one. If agy also reports a percentage, Jig shows both values and uses the percentage for `--auto`. When an active window supplies only a count, Jig lacks the percentage needed to compare that home for `--auto`. A pool with only disabled windows has no usable quota reading and makes the home ineligible. Signed-out accounts and unavailable or malformed readings are also ineligible.
 
@@ -582,18 +582,57 @@ jig codex launch --auto --dry-run --json
 jig claude launch --auto --dry-run --json
 ```
 
-The `headroom` strategy scores each home by its lowest remaining percentage
-across **all returned quota windows**, then chooses the highest score. For
-example, a home with 90% five-hour and 10% weekly remaining loses to one with
-55% five-hour and 60% weekly remaining. Equal headroom favors the home with more
-banked resets; unknown counts earn no bonus and tie with zero. Remaining ties
-use discovery order, independently of inspection completion order. A home with
-more resets still loses to one with higher current headroom, and banked resets
-never make an exhausted or otherwise ineligible home eligible. Claude does not
-report banked resets, so its ties continue to use discovery order.
-Percentages compare relative quota, not token
-capacity across different plans. This differs from the picker's recommendation,
-which projects past consumption through the reset time.
+On each launch, Jig inspects usage and ranks eligible homes by the quota they
+can spend per hour until reset. With equal plan sizes and no recent launches,
+50% left for one day (2.08 percentage points per hour) beats 60% left for six
+days (0.42). If the first home has just 1% left for the next four hours, its
+five-hour limit caps its score at 0.25 and the second home wins.
+
+Jig divides each weekly and five-hour percentage remaining by the fractional
+hours until that window's own reset. It takes the lowest rate across those
+windows and model pools. A weekly-only account uses its weekly rate directly.
+Missing resets use the full duration, 168 or 5 hours.
+A weekly reset at or before assessment time counts as a fresh 100% over 168
+hours. A positive balance close to reset can still win. For example, 2% over
+ten minutes gives 12 percentage points per hour. If no eligible home reports a
+weekly window, Jig falls back to the lowest percentage left across all windows.
+
+Jig adjusts that rate or fallback percentage for plan size and launch bursts.
+
+```text
+score = capacity weight × available quota / (1 + recent launches)
+```
+
+- **Recent launches** count real automatic launches with matching usage in
+  the past five minutes. Two identical accounts therefore alternate while
+  balances stay unchanged. Jig coordinates concurrent decisions under
+  `~/.jig/auto-launch/`. It records a digest of provider, login email (or home
+  path if unavailable) and balances, plus a timestamp and reservation ID.
+  Without a known email, Claude's native and explicit configurations count
+  separately even when they use the same directory.
+  Reordering pools leaves the count unchanged. Changing a pool, window or
+  balance produces a different digest. Dry runs consult the counts without
+  reserving. Separate machines with independent state do not coordinate.
+  The lock and both JSON files must be regular files. Each of `recent.json`
+  and `weights.json` can contain up to 4 MiB.
+- **Capacity weights** default to equal. When all eligible homes report
+  recognized Claude Max tiers and the tiers differ, Jig uses 5 and 20 for
+  the 5× and 20× tiers. For other mixed plans, set relative weights by
+  provider and discovered home name in `~/.jig/auto-launch/weights.json`.
+  For example, `{"codex":{"codex":1,"codex-example":2}}` gives the second
+  home twice the capacity. Use the name from `homes --json`. For example,
+  `{"claude":{"claude":5}}` applies to the native Claude home and any explicit
+  configuration with the same discovered name. A provider entry overrides automatic weights for
+  that provider. Use positive integers. Unlisted homes have weight 1.
+  Configured weights apply even when only one home qualifies or all weights match.
+
+Equal adjusted scores favor a home with no five-hour limit. An unknown
+duration cannot establish that a five-hour limit is absent. A full or unstarted
+five-hour window still counts as a limit. Remaining ties favor more quota on
+the limiting weekly window, then more banked resets (unknown counts tie with
+zero), then discovery order. Homes without weekly data skip the weekly
+balance comparison. The interactive picker
+separately projects consumption through reset time.
 
 Jig conservatively includes additional model-specific buckets. Claude's
 `limits[]` rows with `kind: "weekly_scoped"`, including Fable, appear in usage
@@ -604,16 +643,23 @@ can therefore exclude a home even for a Sonnet request.
 
 A candidate needs an observed account, a primary subscription bucket, and valid
 usage for every returned window. Missing or null durations and reset times retain
-the reported usage. A supplied duration must be valid; a supplied reset must be
-valid and in the future. When both are known, the implied window start must not
-be in the future. Signed-out,
-excluded, exhausted, unavailable, malformed, and reset-expired samples are ineligible.
+the reported usage. Supplied durations and reset times must be valid. A future
+window start or an expired nonweekly window disqualifies a home, as do
+sign-out, exclusion, exhaustion, unavailable data and malformed samples.
 Malformed Claude and Antigravity windows retain an invalid marker alongside valid quotas, so
 usage remains visible even when a home cannot be selected automatically. Inspection
-uses a 10-second cooperative deadline; owned subprocess cleanup completes before
-handoff. A successful candidate may still be selected when other inspections
-fail or time out. Dry-run output marks that decision `partial`. No eligible
-candidate fails with exit status 1 instead of falling back or prompting.
+uses a 10-second cooperative deadline. If no candidate qualifies, Jig retries
+only homes whose provider identified a transient error, up to twice within
+that budget. Each home keeps its last completed reading until a retry returns
+a replacement. Claude retries transport failures only for timeouts, connection
+resets or aborts, broken pipes and interrupted I/O. Certificate validation
+failures, rate limits, authentication failures, malformed data and unknown
+errors receive no short retry. Jig never retries a launched session.
+
+Owned subprocess cleanup completes before handoff. If cleanup fails, Jig stops
+without retrying or launching. When individual readings fail or time out, Jig
+can still select a home with a successful reading. Dry-run output marks that
+decision `partial`. If no home qualifies, Jig exits with status 1.
 
 Automatic dry runs fetch usage (Codex starts inspection app-servers) but never
 start an agent session. `--dry-run --json` adds a `selection` decision to the
@@ -622,10 +668,24 @@ quota, banked reset counts, tie-breaker order, limiting windows, coverage, and t
 [public contract](public-contract.md) for details. Explicit-home dry runs and
 launches retain their existing behavior and do not inspect usage.
 
-During a real launch, stdin, stdout, stderr, working directory, native argument
-boundaries, and child status retain their normal launcher behavior. Jig prints
-no selection preamble into the child's output. Use provider arguments after
-`--` for unattended execution; `--auto` only makes Jig's selection prompt-free.
+For real automatic launches and human dry runs, Jig writes live progress to
+stderr even when a bot captures it through a pipe. The first lines announce
+the inspection budget and attempt number. During slow inspections, Jig reports
+completed home counts about every two seconds. It reports
+retry delays, the selected home and elapsed time, or a failure before handoff.
+A selection message means Jig is preparing to launch. The child may still fail
+to start. Progress uses a bounded queue and may drop updates if stderr stalls.
+JSON dry runs suppress progress.
+
+Allow more than ten seconds for selection and cleanup, plus the time needed by
+the agent itself. A caller with a nine-second wall-clock timeout can stop Jig
+during inspection. Read stderr as it arrives to monitor progress. Keep it
+separate from stdout when parsing the agent's output.
+
+During a real launch, the child inherits stdin, stdout, stderr and the working
+directory. Jig preserves argument boundaries and the child's exit status.
+Use provider arguments after `--` for unattended execution. `--auto` only
+makes Jig's selection prompt-free.
 Known ambient authentication overrides prevent per-home subscription selection;
 pass HOME explicitly when deliberately using those overrides. Forwarded options
 that change authentication/provider configuration are not evaluated by selection.
@@ -645,8 +705,8 @@ logout, configuration changes, and continue/resume, or use `jig codex resume ID`
 `jig claude resume ID`, or `jig agy resume ID` to find the owning home. A wrapper
 executable must set the corresponding `JIG_CODEX_BIN`, `JIG_CLAUDE_BIN`, or
 `JIG_AGY_BIN` to the real binary to prevent recursion.
-Automatic selection does not retry a started session, reserve capacity for
-concurrent launches, or cache usage between invocations.
+Each automatic launch requests fresh usage. The short-lived reservations
+coordinate concurrent launches without caching usage responses.
 
 ## Focused Rust checks
 
@@ -1246,11 +1306,13 @@ native `jig` executable from `PATH`. Otherwise it downloads the exact version's
 `jig-VERSION-TARGET.tar.gz` and `.tar.gz.sha256` from the official GitHub Release.
 It verifies SHA-256, extracts only a single regular `jig` executable, checks the
 version and compatibility, then atomically publishes it under the cache lock.
-Linux x86-64/ARM64 binaries require glibc 2.35 or newer; macOS x86-64/ARM64
-binaries target macOS 13 or newer. Each asset includes all default features and
+Linux x86-64/ARM64 binaries require glibc 2.35 or newer. macOS requires
+Apple Silicon and macOS 13 or newer. The installer always selects ARM64 on
+macOS. Intel Macs are unsupported and do not trigger a Cargo fallback.
+Each asset includes all default features and
 can serve either installation profile.
 
-Older releases without the requested archive (HTTP 404), unsupported targets,
+Older releases without the requested archive (HTTP 404), unrecognized targets,
 older/non-glibc Linux hosts, and hosts without `curl` retain the source fallback:
 `cargo install jig-sh --registry crates-io --version '=0.5.0' --locked`, adding
 `--no-default-features` for the runtime profile. Set `JIG_INSTALL_SOURCE=1` to

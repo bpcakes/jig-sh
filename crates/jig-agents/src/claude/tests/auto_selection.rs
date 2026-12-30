@@ -1,11 +1,7 @@
 use std::ffi::OsString;
 use std::fs;
-use std::io::{self, Read, Write};
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -16,6 +12,9 @@ use crate::agent_provider::{
 use crate::claude::provider::{Claude, discover_with_inspection};
 use crate::claude::usage::Inspection;
 use crate::claude::{Home, discover_homes_in, validate_home};
+
+mod usage_server;
+use usage_server::{spawn_responses, spawn_usage_server};
 
 struct FileUsageInspection {
     inner: Inspection,
@@ -30,6 +29,22 @@ impl HomeInspection for FileUsageInspection {
         cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<(), String> {
         self.inner.inspect_with_file_credentials(
+            None,
+            &self.usage_url,
+            |_| {},
+            &mut |i, details, _| emit(i, details),
+            cancelled,
+        )
+    }
+
+    fn inspect_selected(
+        &self,
+        indices: &[usize],
+        emit: &mut dyn FnMut(usize, Value, crate::agent_provider::Retry) -> Result<(), String>,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(), String> {
+        self.inner.inspect_with_file_credentials(
+            Some(indices),
             &self.usage_url,
             |home| {
                 self.loaded_credentials
@@ -101,93 +116,6 @@ fn write_credentials(dir: &Path, token: &str) {
         format!(r#"{{"claudeAiOauth":{{"accessToken":"{token}","subscriptionType":"max","scopes":["user:profile"]}}}}"#),
     )
     .unwrap();
-}
-
-struct TestUsageServer {
-    url: String,
-    seen: Arc<Mutex<Vec<String>>>,
-    stop: Arc<AtomicBool>,
-    handle: Option<std::thread::JoinHandle<()>>,
-}
-
-impl TestUsageServer {
-    fn finish(mut self) -> Vec<String> {
-        self.stop.store(true, Ordering::Release);
-        if let Some(handle) = self.handle.take() {
-            handle.join().unwrap();
-        }
-        self.seen.lock().unwrap().clone()
-    }
-}
-
-impl Drop for TestUsageServer {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
-    }
-}
-
-fn spawn_usage_server(
-    responses: Vec<(&'static str, String)>,
-    on_request: impl Fn(&str) + Send + 'static,
-) -> TestUsageServer {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.set_nonblocking(true).unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let seen_thread = seen.clone();
-    let stop = Arc::new(AtomicBool::new(false));
-    let stop_thread = stop.clone();
-    let handle = std::thread::spawn(move || {
-        // Exits promptly when `finish()` or `Drop` sets `stop`, avoiding a
-        // wall-clock cutoff that could expire prematurely on a loaded runner.
-        while !stop_thread.load(Ordering::Acquire) {
-            match listener.accept() {
-                Ok((mut stream, _)) => {
-                    stream.set_nonblocking(false).unwrap();
-                    stream
-                        .set_read_timeout(Some(Duration::from_secs(3)))
-                        .unwrap();
-                    let mut request = Vec::new();
-                    let mut byte = [0];
-                    while !request.ends_with(b"\r\n\r\n") {
-                        stream.read_exact(&mut byte).unwrap();
-                        request.push(byte[0]);
-                    }
-                    let text = String::from_utf8(request).unwrap();
-                    let auth = text
-                        .lines()
-                        .find(|line| line.to_ascii_lowercase().starts_with("authorization:"))
-                        .unwrap()
-                        .to_owned();
-                    seen_thread.lock().unwrap().push(auth.clone());
-                    on_request(&auth);
-                    let body = responses
-                        .iter()
-                        .find(|(token, _)| auth.contains(token))
-                        .map(|(_, body)| body.as_str())
-                        .unwrap_or(r#"{"five_hour":{"utilization":100}}"#);
-                    let reply = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                        body.len()
-                    );
-                    let _ = stream.write_all(reply.as_bytes());
-                }
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                Err(error) => panic!("usage server accept failed: {error}"),
-            }
-        }
-    });
-    TestUsageServer {
-        url,
-        seen,
-        stop,
-        handle: Some(handle),
-    }
 }
 
 fn setup_reserved_and_worker_homes(root: &Path) {
@@ -426,9 +354,10 @@ fn interactive_discovery_still_inspects_excluded_homes_for_picker_display() {
     let mut emitted = Vec::new();
     inspection
         .inspect_with_file_credentials(
+            None,
             &server.url,
             |_| {},
-            &mut |index, details| {
+            &mut |index, details, _| {
                 emitted.push((index, details));
                 Ok(())
             },
@@ -446,4 +375,109 @@ fn interactive_discovery_still_inspects_excluded_homes_for_picker_display() {
         reserved_update.1["rate_limits"][0]["primary"]["used_percent"],
         15.0
     );
+}
+
+#[test]
+fn retry_only_transient_claude_homes_and_retain_other_observations() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    setup_reserved_and_worker_homes(root);
+    for name in ["expired", "denied", "limited", "malformed", "exhausted"] {
+        let home = root.join(format!(".claude-{name}"));
+        fs::create_dir(&home).unwrap();
+        write_credentials(&home, name);
+    }
+    let mut first = true;
+    let server = spawn_responses(move |auth| {
+        if auth.contains("worker-token") {
+            if std::mem::take(&mut first) {
+                return (503, String::new());
+            }
+            return (200, r#"{"seven_day":{"utilization":25}}"#.into());
+        }
+        if auth.contains("exhausted") {
+            return (200, r#"{"seven_day":{"utilization":100}}"#.into());
+        }
+        let status = if auth.contains("expired") {
+            401
+        } else if auth.contains("denied") {
+            403
+        } else if auth.contains("limited") {
+            429
+        } else {
+            200
+        };
+        (status, String::new())
+    });
+    let provider = LocalClaudeProvider {
+        root: root.to_path_buf(),
+        current: root.join(".claude"),
+        current_is_default: true,
+        usage_url: server.url.clone(),
+        loaded_credentials: Arc::default(),
+    };
+    let choice = crate::selection::select(&provider, &|| false).unwrap();
+    let requests = server.finish();
+    assert_eq!(choice.report["inspection_attempts"], 2);
+    assert!(choice.home.unwrap().path.ends_with(".claude-worker"));
+    assert_eq!(requests.len(), 7);
+    for name in ["expired", "denied", "limited", "malformed", "exhausted"] {
+        assert_eq!(requests.iter().filter(|r| r.contains(name)).count(), 1);
+    }
+    assert_eq!(provider.loaded_credentials.lock().unwrap().len(), 7);
+    let candidates = choice.report["candidates"].as_array().unwrap();
+    assert!(
+        candidates
+            .iter()
+            .any(|c| c["assessment"]["reason"] == "exhausted")
+    );
+    assert_eq!(
+        candidates
+            .iter()
+            .filter(|c| c["assessment"]["reason"] == "usage_unavailable")
+            .count(),
+        4
+    );
+}
+
+#[test]
+fn weekly_only_claude_home_wins_a_tie_even_with_less_weekly_balance() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    setup_reserved_and_worker_homes(root);
+    let capped = root.join(".claude-capped");
+    fs::create_dir(&capped).unwrap();
+    write_credentials(&capped, "capped-token");
+    // 1.25% / 5h and 42% / 168h both yield 0.25 percentage points per hour.
+    let server = spawn_usage_server(
+        vec![
+            (
+                "capped-token",
+                json!({"five_hour":{"utilization":98.75},"seven_day":{"utilization":20}})
+                    .to_string(),
+            ),
+            (
+                "worker-token",
+                json!({"seven_day":{"utilization":58}}).to_string(),
+            ),
+        ],
+        |_| {},
+    );
+    let provider = LocalClaudeProvider {
+        root: root.to_path_buf(),
+        current: root.join(".claude"),
+        current_is_default: true,
+        usage_url: server.url.clone(),
+        loaded_credentials: Arc::default(),
+    };
+    let selected = crate::selection::select(&provider, &|| false).unwrap();
+    assert_eq!(server.finish().len(), 2);
+    assert!(selected.home.unwrap().path.ends_with(".claude-worker"));
+    let candidates = selected.report["candidates"].as_array().unwrap();
+    for candidate in candidates
+        .iter()
+        .filter(|row| row["assessment"]["reason"] == "eligible")
+    {
+        assert_eq!(candidate["score"], 0.25);
+    }
 }

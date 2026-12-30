@@ -6,8 +6,8 @@ use anyhow::Result;
 use serde_json::Value;
 
 use crate::agent_provider::{
-    AgentProvider, Choice, Discovery, HomeInspection, InspectionMode, Metadata, PreparedLaunch,
-    SessionProvider,
+    AgentProvider, AutoIdentity, Choice, Discovery, HomeInspection, InspectionMode, Metadata,
+    PreparedLaunch, SessionProvider,
 };
 
 pub struct Claude;
@@ -32,6 +32,18 @@ impl AgentProvider for Claude {
     fn discover(&self, mode: InspectionMode) -> Result<Discovery<Self::Home>> {
         let homes = super::discover_homes()?;
         Ok(discover_from_homes(homes, mode))
+    }
+
+    fn auto_identity(&self, choice: &Choice<Self::Home>) -> AutoIdentity {
+        let home = &choice.selection;
+        AutoIdentity {
+            weight_name: crate::home_paths::home_name(&home.path),
+            credential_mode: Some(if home.default_config {
+                "native"
+            } else {
+                "explicit"
+            }),
+        }
     }
 
     fn revalidate(&self, home: &Self::Home) -> Result<Self::Home> {
@@ -94,6 +106,19 @@ impl SessionProvider for Claude {
 }
 
 impl HomeInspection for super::usage::Inspection {
+    fn error_blocks_handoff(&self) -> bool {
+        true
+    }
+
+    fn inspect_selected(
+        &self,
+        indices: &[usize],
+        emit: &mut dyn FnMut(usize, Value, crate::agent_provider::Retry) -> Result<(), String>,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(), String> {
+        self.inspect_selected(Some(indices), emit, cancelled)
+    }
+
     fn inspect(
         &self,
         emit: &mut dyn FnMut(usize, Value) -> Result<(), String>,

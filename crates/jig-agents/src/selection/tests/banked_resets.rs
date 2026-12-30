@@ -16,8 +16,9 @@ fn banked_resets_break_headroom_ties_before_discovery_order() {
         (json!(0), json!(1.5), 0),
         (json!(0), json!("3"), 0),
     ] {
+        let sample = usage(20.0, 20.0);
         let mut samples = [(0, first), (1, second)].map(|(index, count)| {
-            let mut details = usage(20.0, 20.0);
+            let mut details = sample.clone();
             details["banked_resets"] = count;
             (index, details)
         });
@@ -31,7 +32,12 @@ fn banked_resets_break_headroom_ties_before_discovery_order() {
         assert_eq!(selected.report["partial"], false);
         assert_eq!(
             selected.report["tie_breakers"],
-            json!(["banked_resets", "discovery_order"])
+            json!([
+                "no_five_hour_limit",
+                "weekly_remaining_percent",
+                "banked_resets",
+                "discovery_order"
+            ])
         );
         for (index, sample) in samples {
             assert_eq!(

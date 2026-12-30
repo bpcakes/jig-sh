@@ -5,6 +5,7 @@ use anyhow::{Context, Result, bail};
 use jig_agents::agent_provider::{
     AgentProvider, Discovery, HomeInspection, InspectionMode, PreparedLaunch,
 };
+use jig_agents::selection::Reservation;
 use jig_agents_tui::{ConfigurationHome, Home, HomeUpdate, InspectionSource};
 
 use super::output::{Render, emit};
@@ -90,7 +91,7 @@ fn validate_output<P: AgentProvider>(action: &str, dry_run: bool, json: bool) ->
 }
 
 fn finish<P: AgentProvider>(
-    mut prepared: PreparedLaunch,
+    prepared: PreparedLaunch,
     dry_run: bool,
     json: bool,
     output: Render,
@@ -98,16 +99,47 @@ fn finish<P: AgentProvider>(
     if dry_run {
         return emit(json, output, &prepared.report);
     }
-    if let Some(check) = prepared.launch_check {
+    let mut prepared = prepared;
+    if let Some(check) = prepared.launch_check.take() {
         crate::signal_supervision::supervise(
             "Agent executable check could not start signal supervision",
             "Agent executable check could not retire safely",
             |cancelled| check(prepared.command.get_program(), &cancelled),
         )?;
     }
-    crate::agent_launch::launch(&mut prepared.command, P::METADATA.name, || {
+    handoff::<P>(prepared, None)
+}
+
+fn rollback_failure(reservation: Option<Reservation>, error: anyhow::Error) -> anyhow::Error {
+    if let Some(reservation) = reservation
+        && let Err(rollback) = reservation.rollback()
+    {
+        return error.context(format!(
+            "Could not roll back the automatic launch reservation ({rollback:#}). The home may count as recently launched for up to five minutes. Original error"
+        ));
+    }
+    error
+}
+
+fn handoff<P: AgentProvider>(
+    mut prepared: PreparedLaunch,
+    reservation: Option<Reservation>,
+) -> Result<()> {
+    let outcome = crate::agent_launch::launch(&mut prepared.command, P::METADATA.name, || {
         prepared.error_context
-    })
+    });
+    match outcome {
+        // A nonzero child exit still represents a session that started.
+        Err(error) if crate::exit::CliExit::of(&error).is_none() => {
+            Err(rollback_failure(reservation, error))
+        }
+        launched => {
+            if let Some(reservation) = reservation {
+                reservation.commit();
+            }
+            launched
+        }
+    }
 }
 
 fn select<P: AgentProvider>(provider: &P) -> Result<Option<P::Home>> {

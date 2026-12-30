@@ -24,8 +24,7 @@ class ReleaseSmokeTests(unittest.TestCase):
         self.contract = self.source / ".agent/jig-contract.json"
         self.contract.write_text(json.dumps({"contract_version": 7}))
         machine = {"arm64": "aarch64"}.get(platform.machine(), platform.machine())
-        suffix = "apple-darwin" if sys.platform == "darwin" else "unknown-linux-gnu"
-        self.target = f"{machine}-{suffix}"
+        self.target = "aarch64-apple-darwin" if sys.platform == "darwin" else f"{machine}-unknown-linux-gnu"
 
     def run_smoke(self, version="0.2.0", contract="7"):
         source = self.root / "example.c"

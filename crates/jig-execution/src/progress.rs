@@ -1,3 +1,6 @@
+mod live;
+pub use live::LiveProgress;
+
 use std::fmt;
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
@@ -63,12 +66,16 @@ impl CliProgress {
         if !self.enabled || stderr_delivery_abandoned() {
             return;
         }
-        eprintln!(
-            "{} {} | {}",
+        eprint!("{}", self.render_header(action));
+    }
+
+    fn render_header(&self, action: impl fmt::Display) -> String {
+        format!(
+            "{} {} | {}\n",
             self.paint("jig", Style::Strong),
             self.paint(self.command, Style::Accent),
             action
-        );
+        )
     }
 
     pub fn header_for_path(&self, action: impl fmt::Display, destination: &Path) {
@@ -124,13 +131,17 @@ impl CliProgress {
         if stderr_delivery_abandoned() {
             return;
         }
-        eprintln!(
-            "  {} {} {} {}",
+        eprint!("{}", self.render_line(label, detail, status));
+    }
+
+    fn render_line(&self, label: &str, detail: impl fmt::Display, status: Status) -> String {
+        format!(
+            "  {} {} {} {}\n",
             self.status_token(status),
             self.paint(label, Style::Label),
             leader(label),
             self.paint(&detail.to_string(), Style::Detail)
-        );
+        )
     }
 
     fn status_token(&self, status: Status) -> String {
@@ -415,16 +426,10 @@ where
 
 #[cfg(unix)]
 fn independent_stderr_writer() -> io::Result<std::fs::File> {
-    use std::os::fd::FromRawFd;
+    use std::os::fd::AsFd;
 
-    // SAFETY: `dup` either fails or returns a new descriptor whose ownership is
-    // transferred exactly once to `File`. Unlike `std::io::Stderr`, the file
-    // has no process-wide Rust lock that a timed-out writer can retain.
-    let descriptor = unsafe { libc::dup(libc::STDERR_FILENO) };
-    if descriptor < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(unsafe { std::fs::File::from_raw_fd(descriptor) })
+    // Avoid holding Rust's global stderr lock or leaking the duplicate into children.
+    Ok(io::stderr().as_fd().try_clone_to_owned()?.into())
 }
 
 #[cfg(not(unix))]

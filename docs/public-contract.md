@@ -46,28 +46,47 @@ app-server's `rateLimitResetCredits.availableCount` when usage is requested.
 An unsigned integer is the available count, including zero; null means it is
 unavailable, invalid, or usage was not requested. The count does not depend on
 the optional, potentially truncated credit details, which Jig does not expose.
-Banked resets break automatic selection ties in current headroom; they do not
+Banked resets break ties after score, five-hour limit status and weekly balance. They do not
 change available quota, eligibility, or the picker's pace-based recommendation.
 
 `jig codex launch --auto --dry-run --json` and the equivalent Claude and Antigravity commands
 extend the existing launch preview with `selection`. Its `strategy` is
-`"headroom"`, `tie_breakers` is `["banked_resets", "discovery_order"]`,
+`"headroom"`, `ranking` is `"adjusted_hourly_rate"`,
+`tie_breakers` is `["no_five_hour_limit", "weekly_remaining_percent", "banked_resets", "discovery_order"]`,
 `scope` is `"all_reported_windows"`, and `reason` is `"selected"`
 or `"no_eligible_home"`. `selected_index` indexes `candidates` or is null.
 `assessed_at` and per-candidate `observed_at` are Unix seconds; an unobserved
 candidate has a null timestamp. `partial`, `timed_out`, and `warnings` describe
 inspection coverage. Candidate entries contain `index`, `name`, display `path`,
 `representation_lossy`, `current`, provider `details`, nullable `banked_resets`,
-and `assessment`. Equal remaining percentages favor the highest known reset
-count, then discovery order. Missing or invalid counts remain null in JSON and
+and `assessment`. The nullable `assessment.weekly` and `assessment.five_hour`
+objects each describe the lowest-rate window of their duration. They contain
+`percentage_points_per_hour`, `remaining_percent`, `resets_at` (nullable Unix
+seconds) and `assumed_reset`. A past or current weekly reset keeps its original
+timestamp and sets `assumed_reset` to true with 100% over 168 hours. Missing
+timestamps use the reported balance over a full duration.
+
+Eligible homes with weekly data rank first. Their `score` is the lower available
+weekly or five-hour rate multiplied by `capacity_weight` and divided by
+`1 + recent_launches`. Other homes use their lowest remaining percentage
+with the same adjustments. These three candidate fields are null for ineligible
+homes. See [automatic selection](configuration.md#automatic-home-selection) for
+weight and reservation details. `selection.inspection_attempts` counts inspections
+including retries (1–3). Only homes with transient failures participate in
+retries. Candidate details reflect the latest observation of each home.
+Explicit capacity weights apply even if all eligible weights match.
+Equal scores favor homes with `assessment.has_five_hour_limit: false`. This
+field is true for any reported 300-minute window and false when all durations
+are known and none is 300 minutes. It is null when the assessment cannot tell.
+Homes without weekly data skip the weekly balance comparison.
+Missing or invalid banked reset counts remain null in JSON and
 earn no ranking bonus, tying with zero; they do not make valid usage ineligible
 or the inspection partial. Jig does not redeem resets.
-The assessment contains `reason`, nullable `remaining_percent`, and nullable
+The assessment also retains the all-window fields `reason`, nullable `remaining_percent`, and nullable
 `limiting_window` (`bucket`, nullable `bucket_name`, `window`,
 nullable `duration_minutes`, nullable `resets_at`). Known utilization is scored
-when duration or reset time is missing or null. Supplied reset times still enforce
-expiry independently of duration; the window-start sanity check applies only when
-both fields are known. Present malformed durations or resets still disqualify the
+when duration or reset time is missing or null. Expired nonweekly samples remain ineligible. The
+window-start sanity check applies only when both fields are known. Present malformed durations or resets still disqualify the
 home. Claude and Antigravity usage windows with malformed fields carry
 `invalid: true` without echoing raw response data. Valid neighboring windows
 remain visible. `homes --usage` marks the report `partial` and automatic
@@ -85,7 +104,11 @@ emits one `schema_version: 1` document with `ok: false`, the launch `command`,
 `selection`, `error.kind: "no_eligible_home"`, an actionable `error.message`, and
 `exit_status: 1`, then exits with status 1. Earlier discovery or supervision
 failures use the usual structured CLI error protocol. Real launches still reject
-Jig's `--json`; child flags after `--` are passed through unchanged.
+Jig's `--json` and pass child flags after `--` through unchanged.
+Real `launch --auto` and human automatic previews report live inspection
+progress, retries and selection on stderr, including when piped. This text is
+for diagnostics. Agent stdout remains separate. Automatic JSON previews
+suppress progress and expose the attempt count in the final selection report.
 
 `scripts/jig info --commands --json` returns the runtime-owned command-availability inventory with `command: "info commands"` and `schema_version: 4`. Its `commands` array follows the visible root-command order and each entry contains `name`, `category`, `status`, `reason_code`, `reason`, and `next_step`. Schema version 4 adds foreground `run` availability and upgrade guidance; schema version 3 added the backend-neutral `migration` command family; schema version 2 grouped migration authoring under `sqlx`, and schema version 1 described the legacy flattened roots. The stable status values are `ready`, `not_configured`, `needs_setup`, and `unavailable`; reason codes are stable within a schema version, while human-facing reason and remediation text may improve without a schema-version change. Status describes whether the root command's primary workflow can dispatch, not whether every argument combination or command-specific preflight will succeed. Setup, status, stop, and diagnostic subcommands or flags can therefore remain usable when the root entry is not ready. Ready entries have null `reason_code`, `reason`, and `next_step` fields.
 

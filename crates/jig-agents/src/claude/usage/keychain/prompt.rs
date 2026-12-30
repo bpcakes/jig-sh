@@ -98,6 +98,8 @@ fn process_error(error: OwnedProcessTreeInteractionError) -> ReadError {
         Process(OwnedProcessTreeError::Cancelled | OwnedProcessTreeError::CancelledBeforeStart) => {
             ReadError::Cancelled
         }
+        Process(OwnedProcessTreeError::Cleanup(_))
+        | OwnedProcessTreeInteractionError::InteractionAndCleanup(_) => ReadError::Cleanup,
         _ => ReadError::Unreadable,
     }
 }
@@ -114,6 +116,18 @@ mod tests {
     }
 
     const TIMEOUT: Duration = Duration::from_secs(3);
+
+    #[test]
+    fn cleanup_failures_remain_distinct_from_unreadable_credentials() {
+        for failure in [
+            OwnedProcessTreeInteractionError::InteractionAndCleanup("example failure".into()),
+            OwnedProcessTreeInteractionError::Process(OwnedProcessTreeError::Cleanup(
+                std::io::Error::other("example failure"),
+            )),
+        ] {
+            assert!(matches!(process_error(failure), ReadError::Cleanup));
+        }
+    }
 
     #[test]
     fn command_status_determines_the_credential_source_and_diagnostic() {

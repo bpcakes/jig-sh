@@ -4,6 +4,14 @@ use serde_json::{Value, json};
 use super::SUBSCRIPTION_BUCKET;
 
 pub(crate) fn limits(value: &Value) -> Result<Vec<Value>, String> {
+    normalize(value, false)
+}
+
+pub(crate) fn selection_limits(value: &Value) -> Result<Vec<Value>, String> {
+    normalize(value, true)
+}
+
+fn normalize(value: &Value, selection: bool) -> Result<Vec<Value>, String> {
     let mut buckets = Vec::new();
     let primary = subscription_window(&value["five_hour"], 300);
     let secondary = subscription_window(&value["seven_day"], 10_080);
@@ -49,12 +57,27 @@ pub(crate) fn limits(value: &Value) -> Result<Vec<Value>, String> {
                 .as_str()
                 .or_else(|| row["scope"]["surface"]["display_name"].as_str())
                 .unwrap_or("Scoped weekly");
-            buckets.push(json!({
+            let mut bucket = json!({
                 "id": format!("weekly_scoped_{index}"),
                 "name": name,
                 "primary": normalized,
                 "secondary": null,
-            }));
+            });
+            if selection {
+                // Keep positional IDs for display, but identify scopes independently
+                // of their order when matching recent launches. Never export this
+                // internal identity through homes or dry-run reports.
+                let scope = &row["scope"];
+                let identity = ["model", "surface"].map(|kind| {
+                    let part = &scope[kind];
+                    part["id"]
+                        .as_str()
+                        .filter(|id| !id.is_empty())
+                        .or_else(|| part["display_name"].as_str())
+                });
+                bucket["reservation_scope"] = json!(identity);
+            }
+            buckets.push(bucket);
         }
     }
     if buckets.is_empty() {

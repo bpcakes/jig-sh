@@ -1,20 +1,25 @@
-//! Headless subscription selection. Identity stays in provider-owned choices;
-//! reports are diagnostic data and are never resolved back into launch homes.
+//! Headless subscription selection. Retain the original provider-owned choices
+//! through revalidation. Serialize diagnostics only after making the decision.
 
-use std::time::{Duration, Instant};
-
+use crate::agent_provider::{AgentProvider, InspectionMode};
 use anyhow::{Context, Result, bail};
-use serde_json::{Value, json};
-
-use crate::agent_provider::{AgentProvider, Discovery, InspectionMode};
-use assessment::{Assessment, Reason};
+use assessment::Reason;
+pub(crate) use assessment::usable_quota;
+use inspection::INSPECTION_TIMEOUT;
+pub use inspection::Progress;
+pub use launches::Reservation;
+use serde_json::Value;
+use std::time::Duration;
 
 mod assessment;
+mod inspection;
+mod launches;
+mod ranking;
+mod ratio;
+mod report;
+mod state;
 #[cfg(test)]
 mod tests;
-
-/// Inspection is cooperative; owned child cleanup completes before returning.
-const INSPECTION_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug)]
 pub struct Selection<H> {
@@ -34,6 +39,34 @@ fn select_with_timeout<P: AgentProvider>(
     cancelled: &(dyn Fn() -> bool + Sync),
     timeout: Duration,
 ) -> Result<Selection<P::Home>> {
+    Ok(choose(provider, cancelled, timeout, Mode::Stateless, &|_| {})?.0)
+}
+
+/// Previews consult the same ledger without reserving capacity.
+pub fn select_for_launch<P: AgentProvider>(
+    provider: &P,
+    cancelled: &(dyn Fn() -> bool + Sync),
+    dry_run: bool,
+    progress: &(dyn Fn(Progress) + Sync),
+) -> Result<(Selection<P::Home>, Option<Reservation>)> {
+    let mode = if dry_run { Mode::Preview } else { Mode::Launch };
+    choose(provider, cancelled, INSPECTION_TIMEOUT, mode, progress)
+}
+
+#[derive(Clone, Copy)]
+enum Mode {
+    Stateless,
+    Preview,
+    Launch,
+}
+
+fn choose<P: AgentProvider>(
+    provider: &P,
+    cancelled: &(dyn Fn() -> bool + Sync),
+    timeout: Duration,
+    mode: Mode,
+    progress: &(dyn Fn(Progress) + Sync),
+) -> Result<(Selection<P::Home>, Option<Reservation>)> {
     let bucket = P::METADATA
         .subscription_bucket
         .filter(|_| P::METADATA.usage)
@@ -41,125 +74,98 @@ fn select_with_timeout<P: AgentProvider>(
     if cancelled() {
         bail!("Automatic home selection was cancelled");
     }
-    let Discovery {
-        choices,
-        warnings,
-        inspection,
-    } = provider.discover_with_cancellation(InspectionMode::Headless, cancelled)?;
-    let inspection = inspection.context("This provider does not support usage inspection")?;
-    let started = Instant::now();
-    let stopped = || cancelled() || started.elapsed() >= timeout;
-    let mut samples = (0..choices.len()).map(|_| None).collect::<Vec<_>>();
-    let has_included_candidates = choices.iter().any(|choice| !choice.auto_excluded);
-    if has_included_candidates {
-        inspection
-            .inspect(
-                &mut |index, details| {
-                    if stopped() {
-                        return Ok(());
-                    }
-                    let choice = choices
-                        .get(index)
-                        .ok_or("Inspection returned an unknown home index")?;
-                    if choice.auto_excluded {
-                        return Ok(());
-                    }
-                    let sample = samples
-                        .get_mut(index)
-                        .ok_or("Inspection returned an unknown home index")?;
-                    *sample = Some((details, chrono::Utc::now().timestamp()));
-                    Ok(())
-                },
-                &stopped,
-            )
-            .map_err(anyhow::Error::msg)?;
-    }
-    if cancelled() {
-        bail!("Automatic home selection was cancelled");
-    }
-    let timed_out = has_included_candidates && started.elapsed() >= timeout;
-    let now = chrono::Utc::now().timestamp();
-    let mut eligible: Vec<(usize, f64, u64)> = Vec::new();
-    let mut candidates = Vec::with_capacity(choices.len());
-    let mut partial = timed_out || !warnings.is_empty();
-    for (index, (choice, sample)) in choices.iter().zip(&samples).enumerate() {
-        let excluded = choice.auto_excluded || provider.is_auto_excluded(&choice.selection);
-        let assessment = if excluded {
-            Assessment::unavailable(Reason::Excluded)
-        } else {
-            match sample {
-                Some((details, _)) => assessment::assess(details, bucket, now),
-                None => Assessment::unavailable(Reason::InspectionUnavailable),
-            }
-        };
-        let banked_resets = if excluded {
-            None
-        } else {
-            sample
-                .as_ref()
-                .and_then(|(details, _)| details["banked_resets"].as_u64())
-        };
-        partial |= !matches!(
-            assessment.reason,
-            Reason::Eligible | Reason::Exhausted | Reason::SignedOut | Reason::Excluded
-        );
-        if assessment.reason == Reason::Eligible
-            && let Some(score) = assessment.remaining_percent
-        {
-            // Unknown reserves earn no bonus. Discovery order breaks remaining
-            // ties, independently of worker completion order.
-            eligible.push((index, score, banked_resets.unwrap_or(0)));
-        }
-        candidates.push(json!({
-            "index": index,
-            "name": choice.name,
-            "path": choice.path.to_string_lossy(),
-            "representation_lossy": choice.path.to_str().is_none(),
-            "details": choice.details,
-            "current": choice.current,
-            "observed_at": if excluded {
-                None
-            } else {
-                sample.as_ref().map(|(_, at)| at)
-            },
-            "banked_resets": banked_resets,
-            "assessment": assessment,
-        }));
-    }
-    eligible.sort_by(|left, right| {
-        right
-            .1
-            .total_cmp(&left.1)
-            .then_with(|| right.2.cmp(&left.2))
-            .then_with(|| left.0.cmp(&right.0))
+    let started = std::time::Instant::now();
+    progress(Progress::Attempt {
+        number: 1,
+        limit: inspection::MAX_ATTEMPTS,
+        budget: timeout,
     });
-    let mut selected_index = None;
-    let mut home = None;
-    for (index, _, _) in eligible {
-        let validated = provider.revalidate(&choices[index].selection)?;
-        if provider.is_auto_excluded(&validated) {
-            candidates[index]["observed_at"] = Value::Null;
-            candidates[index]["banked_resets"] = Value::Null;
-            candidates[index]["assessment"] = json!(Assessment::unavailable(Reason::Excluded));
+    let discovery = provider.discover_with_cancellation(InspectionMode::Headless, cancelled)?;
+    let choices = &discovery.choices;
+    let observations = inspection::Session {
+        inspection: discovery
+            .inspection
+            .as_deref()
+            .context("This provider does not support usage inspection")?,
+        cancelled,
+        progress,
+        timeout,
+        started,
+    }
+    .collect(provider, choices, bucket)?;
+    let mut weights = None;
+    let mut ledger = match mode {
+        Mode::Preview | Mode::Launch => {
+            let root = dirs::home_dir()
+                .context("Could not locate automatic launch state")?
+                .join(".jig")
+                .join("auto-launch");
+            weights = ranking::weights(&root, P::METADATA.command)?;
+            launches::Ledger::open(root, matches!(mode, Mode::Launch), cancelled)
+                .context("Could not open automatic launch state")?
+        }
+        Mode::Stateless => launches::Ledger::default(),
+    };
+    let now = chrono::Utc::now().timestamp();
+    let mut assessments = observations.assess(provider, choices, bucket, now);
+    let mut eligible = Vec::new();
+    for (index, assessment) in assessments.iter().enumerate() {
+        if assessment.reason != Reason::Eligible {
             continue;
         }
-        selected_index = Some(index);
+        let choice = &choices[index];
+        let details = &observations.samples[index]
+            .as_ref()
+            .expect("eligible sample")
+            .details;
+        let identity = provider.auto_identity(choice);
+        let key = launches::key(
+            P::METADATA.command,
+            &choice.path,
+            identity.credential_mode,
+            details,
+            now,
+        );
+        eligible.push(ranking::Candidate {
+            index,
+            basis: ranking::Basis::from_assessment(assessment).expect("eligible balance"),
+            no_five_hour_limit: assessment.has_five_hour_limit == Some(false),
+            capacity: ranking::capacity(details, bucket, weights.as_ref(), &identity.weight_name),
+            recent: ledger.count(&key),
+            key,
+            banked: details["banked_resets"].as_u64().unwrap_or(0),
+        });
+    }
+    let mut ranked = ranking::rank(&eligible);
+    let mut selected = None;
+    let mut home = None;
+    let mut reservation = None;
+    while let Some(candidate) = ranked.first() {
+        let index = candidate.index;
+        let validated = provider.revalidate(&choices[index].selection)?;
+        if provider.is_auto_excluded(&validated) {
+            assessments[index] = assessment::Assessment::unavailable(Reason::Excluded);
+            // Tier inference depends on the entire eligible set.
+            eligible.retain(|c| c.index != index);
+            ranked = ranking::rank(&eligible);
+            continue;
+        }
+        if cancelled() {
+            bail!("Automatic home selection was cancelled");
+        }
+        reservation = ledger.reserve(candidate.key.clone())?;
+        selected = Some(index);
         home = Some(validated);
         break;
     }
-    Ok(Selection {
-        home,
-        report: json!({
-            "strategy": "headroom",
-            "tie_breakers": ["banked_resets", "discovery_order"],
-            "scope": "all_reported_windows",
-            "reason": if selected_index.is_some() { "selected" } else { "no_eligible_home" },
-            "selected_index": selected_index,
-            "assessed_at": now,
-            "partial": partial,
-            "timed_out": timed_out,
-            "warnings": warnings,
-            "candidates": candidates,
-        }),
-    })
+    drop(ledger);
+    let report = report::decision(
+        &discovery,
+        &observations,
+        &assessments,
+        &ranked,
+        selected,
+        now,
+    );
+    Ok((Selection { home, report }, reservation))
 }

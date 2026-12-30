@@ -193,3 +193,174 @@ fi
         }
     }
 }
+
+#[test]
+fn auto_burst_preserves_reservations_when_pool_order_changes() {
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    fs::create_dir(root.join(".gemini-work")).unwrap();
+    stub(
+        root,
+        r#"#!/bin/sh
+home=default
+case "$1" in
+  --version) echo 1.5.25; exit 0 ;;
+  --gemini_dir=*) home=work; shift 2 ;;
+esac
+if [ "$1" = usage ]; then
+  a='{"name":"Gemini","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.8}]}'
+  b='{"name":"Other","buckets":[{"id":"other-5h","window":"5h","remaining_fraction":0.4}]}'
+  if [ "$ORDER" = reverse ]; then groups="$b,$a"; else groups="$a,$b"; fi
+  printf '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[%s]}}}\n' "$groups"
+else
+  echo "$home"
+fi
+"#,
+    );
+    let children: Vec<_> = (0..6)
+        .map(|i| {
+            jig(root)
+                .env("ORDER", if i % 2 == 0 { "reverse" } else { "forward" })
+                .args(["launch", "--auto"])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    let mut work = 0;
+    for child in children {
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        work += usize::from(output.stdout == b"work\n");
+    }
+    assert_eq!(work, 3);
+    let preview = report(
+        jig(root)
+            .args(["launch", "--auto", "--dry-run", "--json"])
+            .output()
+            .unwrap(),
+    );
+    for candidate in preview["selection"]["candidates"].as_array().unwrap() {
+        assert_eq!(candidate["recent_launches"], 3);
+    }
+}
+
+fn failing_launch_fixture(root: &Path) {
+    fs::create_dir(root.join(".gemini-example")).unwrap();
+    stub(
+        root,
+        r#"#!/bin/sh
+case "$1" in
+  --version)
+    if [ -f "$HOME/.jig/auto-launch/recent.json" ]; then
+      case "$EXAMPLE_FAILURE" in
+        check) echo 1.5.15; exit 0 ;;
+        handoff) chmod -x "$0" ;;
+        contention)
+          touch "$HOME/checking"
+          while [ ! -f "$HOME/locked" ]; do sleep 0.01; done
+          echo 1.5.15; exit 0 ;;
+        signal) kill -TERM "$PPID"; sleep 1 ;;
+      esac
+    fi
+    echo 1.5.25
+    exit 0 ;;
+  --gemini_dir=*) shift 2; remaining=1 ;;
+  *) remaining=0 ;;
+esac
+if [ "$1" = usage ]; then
+  printf '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":%s}]}]}}}\n' "$remaining"
+else
+  touch "$HOME/launched"
+fi
+"#,
+    );
+}
+
+#[test]
+fn failed_launch_checks_and_exec_release_the_reservation() {
+    for (failure, message) in [
+        ("check", "need agy 1.5.16"),
+        ("handoff", "Failed to launch Antigravity"),
+    ] {
+        let temp = support::tempdir().unwrap();
+        let root = temp.path();
+        failing_launch_fixture(root);
+        let output = jig(root)
+            .env("EXAMPLE_FAILURE", failure)
+            .args(["launch", "--auto"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{stderr}");
+        assert!(!stderr.contains("Could not roll back"), "{stderr}");
+        let entries: Value =
+            serde_json::from_slice(&fs::read(root.join(".jig/auto-launch/recent.json")).unwrap())
+                .unwrap();
+        assert_eq!(entries, json!([]));
+        assert!(!root.join("launched").exists());
+    }
+}
+
+#[test]
+fn failed_launch_reports_both_the_check_and_rollback_errors() {
+    use std::time::{Duration, Instant};
+
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    failing_launch_fixture(root);
+    let mut child = jig(root)
+        .env("EXAMPLE_FAILURE", "contention")
+        .args(["launch", "--auto"])
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !root.join("checking").exists() {
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            panic!(
+                "executable check did not start: {:?}",
+                child.wait_with_output().unwrap()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let lock = fs::File::open(root.join(".jig/auto-launch/lock")).unwrap();
+    lock.try_lock().unwrap();
+    fs::write(root.join("locked"), "").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for expected in [
+        "need agy 1.5.16",
+        "Could not roll back",
+        "Could not acquire the automatic launch lock",
+        "five minutes",
+    ] {
+        assert!(stderr.contains(expected), "{stderr}");
+    }
+    assert!(!root.join("launched").exists());
+}
+
+#[test]
+fn auto_cancellation_during_launch_check_releases_reservation_before_redelivery() {
+    use std::os::unix::process::ExitStatusExt;
+
+    let temp = support::tempdir().unwrap();
+    let root = temp.path();
+    failing_launch_fixture(root);
+    let output = jig(root)
+        .env("EXAMPLE_FAILURE", "signal")
+        .args(["launch", "--auto"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.signal(), Some(libc::SIGTERM), "{output:?}");
+    assert!(!root.join("launched").exists());
+    let entries: Value =
+        serde_json::from_slice(&fs::read(root.join(".jig/auto-launch/recent.json")).unwrap())
+            .unwrap();
+    assert_eq!(entries, json!([]));
+}

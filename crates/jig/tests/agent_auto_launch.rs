@@ -1,5 +1,7 @@
 #![cfg(unix)]
 
+#[path = "agent_auto_launch/burst.rs"]
+mod burst;
 mod support;
 
 use std::fs;
@@ -29,20 +31,42 @@ fn codex_fixture(root: &Path) -> Command {
     fs::write(&stub, r#"#!/bin/sh
 if [ "${1:-}" = app-server ]; then
   read -r initialize
+  if [ -n "${JIG_TEST_INIT_STATUS:-}" ]; then
+    echo init >> "$CODEX_HOME/initializations"
+    if [ "$(wc -l < "$CODEX_HOME/initializations")" -eq 1 ]; then
+      printf '{"id":0,"error":{"code":-1,"data":{"statusCode":%s}}}\n' "$JIG_TEST_INIT_STATUS"
+      exit 0
+    fi
+  fi
   printf '%s\n' '{"id":0,"result":{}}'
   read -r initialized
   read -r account
   read -r usage
+  if [ "${JIG_TEST_WAIT:-}" = 1 ]; then
+    while [ ! -f "$HOME/ready" ]; do sleep 0.05; done
+  fi
   printf '%s\n' '{"id":1,"result":{"account":{"type":"chatgpt","planType":"pro"}}}'
+  if [ -n "${JIG_TEST_READ_FAILURES:-}" ]; then
+    echo read >> "$CODEX_HOME/reads"
+    if [ "$(wc -l < "$CODEX_HOME/reads")" -le "$JIG_TEST_READ_FAILURES" ]; then
+      printf '%s\n' '{"id":2,"error":{"code":-1,"message":"temporarily unavailable"}}'
+      exit 0
+    fi
+  fi
   case "$CODEX_HOME" in
-    */.codex-example) short=45; weekly=40; banked=${JIG_TEST_EXAMPLE_BANKED:-1} ;;
-    *) short=10; weekly=90; banked=3 ;;
+    */.codex-example) short=65; weekly=40; banked=${JIG_TEST_EXAMPLE_BANKED:-1} ;;
+    *) short=10; weekly=50; banked=3 ;;
   esac
   if [ "${JIG_TEST_TIED_HEADROOM:-}" = 1 ]; then short=20; weekly=20; fi
   if [ "${JIG_TEST_EXHAUSTED:-}" = 1 ]; then weekly=100; fi
+  if [ "${JIG_TEST_WEEKLY_ONLY:-}" = 1 ] && [ "$banked" = 1 ]; then
+    printf '%s\n' '{"id":2,"result":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":20,"windowDurationMins":10080},"secondary":null},"rateLimitResetCredits":{"availableCount":1}}}'
+    exit 0
+  fi
   now=$(date +%s)
   short_duration=300; weekly_duration=10080
   short_reset=$((now+9000)); weekly_reset=$((now+300000))
+  if [ "${JIG_TEST_TIED_HEADROOM:-}" = 1 ]; then weekly_reset=null; fi
   if [ "${JIG_TEST_NULL_TIMING:-}" = 1 ]; then
     short_duration=null; weekly_duration=null; short_reset=null; weekly_reset=null
   fi
@@ -86,6 +110,26 @@ fn codex_usage_reports_each_accounts_banked_resets() {
         };
         assert_eq!(home["banked_resets"], expected, "{home}");
     }
+}
+
+#[test]
+fn codex_auto_prefers_weekly_only_primary_over_more_banked_resets_on_a_tie() {
+    let root = support::tempdir().unwrap();
+    let output = codex_fixture(root.path())
+        .env("JIG_TEST_TIED_HEADROOM", "1")
+        .env("JIG_TEST_WEEKLY_ONLY", "1")
+        .args(["codex", "launch", "--auto", "--dry-run", "--json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let selection = &report["selection"];
+    let rows = &selection["candidates"];
+    assert_eq!(rows[0]["score"], rows[1]["score"]);
+    assert_eq!(rows[0]["assessment"]["has_five_hour_limit"], true);
+    assert_eq!(rows[1]["assessment"]["has_five_hour_limit"], false);
+    assert_eq!(selection["selected_index"], 1);
+    assert_eq!(selection["partial"], false);
 }
 
 #[test]
@@ -137,7 +181,7 @@ fn codex_auto_breaks_headroom_ties_with_banked_resets() {
 }
 
 #[test]
-fn auto_dry_run_selects_by_limiting_window_and_explains_the_decision() {
+fn auto_dry_run_selects_by_weekly_room_and_explains_the_decision() {
     let root = support::tempdir().unwrap();
     let output = codex_fixture(root.path())
         .args([
@@ -175,11 +219,18 @@ fn auto_dry_run_selects_by_limiting_window_and_explains_the_decision() {
     );
     let decision = &report["selection"];
     assert_eq!(decision["strategy"], "headroom");
+    assert_eq!(decision["ranking"], "adjusted_hourly_rate");
     assert_eq!(decision["partial"], false);
     let index = decision["selected_index"].as_u64().unwrap() as usize;
-    assert_eq!(
-        decision["candidates"][index]["assessment"]["remaining_percent"],
-        55.0
+    let assessment = &decision["candidates"][index]["assessment"];
+    let weekly = &assessment["weekly"];
+    assert_eq!(weekly["remaining_percent"], 60.0);
+    assert_eq!(assessment["remaining_percent"], 35.0);
+    let seconds = weekly["resets_at"].as_i64().unwrap() - decision["assessed_at"].as_i64().unwrap();
+    assert!(
+        (weekly["percentage_points_per_hour"].as_f64().unwrap() - 60.0 * 3600.0 / seconds as f64)
+            .abs()
+            < 1e-10
     );
 }
 
@@ -200,7 +251,7 @@ fn codex_auto_selects_known_usage_with_nullable_protocol_timing() {
     assert_eq!(
         report["home"],
         root.path()
-            .join(".codex-example")
+            .join(".codex")
             .canonicalize()
             .unwrap()
             .to_str()
@@ -210,7 +261,8 @@ fn codex_auto_selects_known_usage_with_nullable_protocol_timing() {
     assert_eq!(decision["partial"], false);
     let index = decision["selected_index"].as_u64().unwrap() as usize;
     let assessment = &decision["candidates"][index]["assessment"];
-    assert_eq!(assessment["remaining_percent"], 55.0);
+    assert_eq!(assessment["remaining_percent"], 50.0);
+    assert!(assessment["weekly"].is_null());
     assert!(assessment["limiting_window"]["duration_minutes"].is_null());
     assert!(assessment["limiting_window"]["resets_at"].is_null());
 }
@@ -243,7 +295,11 @@ fn auto_launch_preserves_stdin_argv_cwd_streams_and_child_exit_status() {
         .unwrap();
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(37));
-    assert_eq!(output.stderr, b"child-stderr");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("jig codex | launch --auto"), "{stderr}");
+    assert!(stderr.contains("selected codex-example"), "{stderr}");
+    assert!(stderr.ends_with("child-stderr"), "{stderr}");
+    assert!(!stderr.contains("touch forbidden"));
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
         format!(
@@ -273,6 +329,7 @@ fn exhausted_homes_return_one_structured_failure_without_launching() {
     assert_eq!(report["ok"], false);
     assert_eq!(report["error"]["kind"], "no_eligible_home");
     assert!(report["selection"]["selected_index"].is_null());
+    assert_eq!(report["selection"]["inspection_attempts"], 1);
     assert!(
         report["selection"]["candidates"]
             .as_array()

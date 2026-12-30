@@ -1553,21 +1553,23 @@ install_released_binary() {
     return 2
   fi
   os="$(uname -s)" || return 2
-  arch="$(uname -m)" || return 2
-  case "$os:$arch" in
-    Linux:x86_64) target=x86_64-unknown-linux-gnu ;;
-    Linux:aarch64 | Linux:arm64) target=aarch64-unknown-linux-gnu ;;
-    Darwin:x86_64) target=x86_64-apple-darwin ;;
-    Darwin:arm64 | Darwin:aarch64) target=aarch64-apple-darwin ;;
-    *) echo "No prebuilt Jig for $os/$arch; using source." >&2; return 2 ;;
+  case "$os" in
+    Darwin) target=aarch64-apple-darwin ;;
+    Linux)
+      arch="$(uname -m)" || return 2
+      case "$arch" in
+        x86_64) target=x86_64-unknown-linux-gnu ;;
+        aarch64 | arm64) target=aarch64-unknown-linux-gnu ;;
+        *) echo "No prebuilt Jig for $os/$arch; using source." >&2; return 2 ;;
+      esac
+      libc_version="$(getconf GNU_LIBC_VERSION 2>/dev/null)" || return 2
+      if ! python3 -I -c 'import sys; raise SystemExit(tuple(map(int, sys.argv[1].split()[-1].split("."))) < (2, 35))' "$libc_version"; then
+        echo "Prebuilt Jig requires glibc 2.35 or newer; using source." >&2
+        return 2
+      fi
+      ;;
+    *) echo "No prebuilt Jig for $os; using source." >&2; return 2 ;;
   esac
-  if [[ "$os" == Linux ]]; then
-    libc_version="$(getconf GNU_LIBC_VERSION 2>/dev/null)" || return 2
-    if ! python3 -I -c 'import sys; raise SystemExit(tuple(map(int, sys.argv[1].split()[-1].split("."))) < (2, 35))' "$libc_version"; then
-      echo "Prebuilt Jig requires glibc 2.35 or newer; using source." >&2
-      return 2
-    fi
-  fi
   asset="jig-$RUNTIME_VERSION-$target.tar.gz"
   base="https://github.com/bpcakes/jig-sh/releases/download/v$RUNTIME_VERSION"
   mkdir -p "$INSTALL_ROOT/bin" || return 1

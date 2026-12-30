@@ -13,8 +13,11 @@ use jig_owned_process::{BoundedProcessOutput, OwnedProcessTreeError};
 use serde_json::{Value as JsonValue, json};
 
 use super::CODEX_HOME_ENV;
+mod account;
+use crate::agent_provider::Retry;
+use account::account_attempt;
 
-const APP_SERVER_TIMEOUT: Duration = Duration::from_secs(5);
+pub(super) const APP_SERVER_TIMEOUT: Duration = Duration::from_secs(5);
 const THREAD_MISSING_ERROR_CODE: i64 = -32600;
 pub(super) const APP_SERVER_PROTOCOL_MESSAGE_LIMIT: usize = 64 * 1024;
 pub(super) const APP_SERVER_INSPECTION_CANCELLED: &str =
@@ -42,6 +45,7 @@ struct AppServerProtocol<'a, W, R> {
     reader: R,
     writer: W,
     deadline: Option<Instant>,
+    retry: Option<Retry>,
     cancelled: &'a dyn Fn() -> bool,
 }
 
@@ -55,6 +59,7 @@ impl<'a, W, R> AppServerProtocol<'a, W, R> {
         Self {
             reader,
             writer,
+            retry: None,
             deadline,
             cancelled,
         }
@@ -66,8 +71,11 @@ pub(super) fn app_server_account(
     codex_bin: &OsStr,
     include_usage: bool,
     cancelled: &(dyn Fn() -> bool + Sync),
-) -> std::result::Result<AppServerAccountResponse, String> {
-    app_server_account_with_timeout(
+) -> (
+    Result<AppServerAccountResponse, OwnedProcessTreeInteractionError>,
+    Retry,
+) {
+    account_attempt(
         home,
         codex_bin,
         include_usage,
@@ -76,18 +84,17 @@ pub(super) fn app_server_account(
     )
 }
 
+#[cfg(test)]
 pub(super) fn app_server_account_with_timeout(
     home: &Path,
     codex_bin: &OsStr,
     include_usage: bool,
     timeout: Duration,
     cancelled: &(dyn Fn() -> bool + Sync),
-) -> std::result::Result<AppServerAccountResponse, String> {
-    run_app_server(home, codex_bin, timeout, move |stdin, stdout, deadline| {
-        app_server_exchange(stdin, stdout, deadline, cancelled, |protocol| {
-            protocol.account(include_usage)
-        })
-    })
+) -> Result<AppServerAccountResponse, String> {
+    account_attempt(home, codex_bin, include_usage, timeout, cancelled)
+        .0
+        .map_err(|error| app_server_error(&error, timeout))
 }
 
 pub(super) fn app_server_thread(
@@ -106,6 +113,7 @@ pub(super) fn app_server_thread(
             })
         },
     )
+    .map_err(|error| app_server_error(&error, APP_SERVER_TIMEOUT))
 }
 
 fn run_app_server<T>(
@@ -117,7 +125,7 @@ fn run_app_server<T>(
         ProcessInteractionStdout,
         Option<Instant>,
     ) -> std::result::Result<T, String>,
-) -> std::result::Result<T, String> {
+) -> Result<T, OwnedProcessTreeInteractionError> {
     let mut command = Command::new(codex_bin);
     command
         .arg("app-server")
@@ -128,7 +136,6 @@ fn run_app_server<T>(
     jig_owned_process::sanitize_bash_environment(&mut command);
 
     run_owned_process_tree_with_cooperative_interaction(&mut command, timeout, interaction)
-        .map_err(|error| app_server_error(&error, timeout))
 }
 
 fn app_server_exchange<'a, T>(
@@ -177,71 +184,6 @@ where
     W: Write,
     R: BufRead,
 {
-    fn account(
-        &mut self,
-        include_usage: bool,
-    ) -> std::result::Result<AppServerAccountResponse, String> {
-        self.initialize()?;
-        self.ensure_active()?;
-        self.write_message(&json!({
-            "method": "account/read",
-            "id": 1,
-            "params": { "refreshToken": false }
-        }))?;
-        if include_usage {
-            self.ensure_active()?;
-            self.write_message(&json!({
-                "method": "account/rateLimits/read",
-                "id": 2,
-                "params": {}
-            }))?;
-        }
-
-        let mut account = None;
-        let mut rate_limits = None;
-        let mut usage_complete = !include_usage;
-        let mut usage_error = None;
-        while account.is_none() || !usage_complete {
-            let response = match self.read_next_response() {
-                Ok(response) => response,
-                Err(error)
-                    if account.is_some()
-                        && !usage_complete
-                        && error != APP_SERVER_INSPECTION_CANCELLED =>
-                {
-                    usage_error = Some(format!("account/rateLimits/read unavailable: {error}"));
-                    break;
-                }
-                Err(error) => return Err(error),
-            };
-            match response.get("id").and_then(JsonValue::as_u64) {
-                Some(1) => {
-                    let result = response_result(response, "account/read")?;
-                    if result.get("account").is_some_and(JsonValue::is_null) {
-                        usage_complete = true;
-                        rate_limits = None;
-                        usage_error = None;
-                    }
-                    account = Some(result);
-                }
-                Some(2) if include_usage => {
-                    usage_complete = true;
-                    match response_result(response, "account/rateLimits/read") {
-                        Ok(result) => rate_limits = Some(result),
-                        Err(error) => usage_error = Some(error),
-                    }
-                }
-                _ => {}
-            }
-        }
-
-        Ok(AppServerAccountResponse {
-            account: account.expect("account response checked above"),
-            rate_limits,
-            usage_error,
-        })
-    }
-
     fn thread(&mut self, thread_id: &str) -> std::result::Result<AppServerThreadLookup, String> {
         self.initialize()?;
         self.ensure_active()?;
@@ -285,7 +227,8 @@ where
                 }
             }
         }))?;
-        response_result(self.read_response(0)?, "initialize")?;
+        let response = self.read_response(0)?;
+        self.classified_result(response, "initialize")?;
         self.ensure_active()?;
         self.write_message(&json!({ "method": "initialized", "params": {} }))?;
         Ok(())
@@ -359,7 +302,7 @@ where
                     let wait = match self.deadline {
                         Some(deadline) => {
                             let Some(wait) = deadline.checked_duration_since(Instant::now()) else {
-                                return Err("Codex app-server protocol timed out".into());
+                                return Err(self.timeout_error());
                             };
                             wait.min(APP_SERVER_PROTOCOL_POLL_INTERVAL)
                         }
@@ -374,19 +317,24 @@ where
         }
     }
 
-    fn ensure_active(&self) -> std::result::Result<(), String> {
+    fn timeout_error(&mut self) -> String {
+        self.retry.get_or_insert(Retry::Transient);
+        "Codex app-server protocol timed out".into()
+    }
+
+    fn ensure_active(&mut self) -> std::result::Result<(), String> {
         if (self.cancelled)() {
             return Err(APP_SERVER_INSPECTION_CANCELLED.into());
         }
         self.ensure_deadline()
     }
 
-    fn ensure_deadline(&self) -> std::result::Result<(), String> {
+    fn ensure_deadline(&mut self) -> std::result::Result<(), String> {
         if self
             .deadline
             .is_some_and(|deadline| Instant::now() >= deadline)
         {
-            return Err("Codex app-server protocol timed out".into());
+            return Err(self.timeout_error());
         }
         Ok(())
     }
@@ -467,7 +415,10 @@ fn response_error(error: &JsonValue, method: &str) -> String {
     format!("{method} failed: {}", bounded_message(message))
 }
 
-fn app_server_error(error: &OwnedProcessTreeInteractionError, timeout: Duration) -> String {
+pub(super) fn app_server_error(
+    error: &OwnedProcessTreeInteractionError,
+    timeout: Duration,
+) -> String {
     match error {
         OwnedProcessTreeInteractionError::Interaction(error) => error.clone(),
         OwnedProcessTreeInteractionError::InteractionAndCleanup(error) => format!(

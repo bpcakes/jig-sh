@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{Agy, home::Home, version};
-use crate::agent_provider::{AgentProvider, HomeInspection};
+use crate::agent_provider::{AgentProvider, HomeInspection, Retry};
 use crate::parallel::try_for_each_home_parallel;
 
 pub(super) const SUBSCRIPTION: &str = "gemini";
@@ -39,7 +39,21 @@ impl HomeInspection for Inspection {
         emit: &mut dyn FnMut(usize, Value) -> Result<(), String>,
         cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<(), String> {
-        if self.0.is_empty() {
+        let indices = (0..self.0.len()).collect::<Vec<_>>();
+        self.inspect_selected(
+            &indices,
+            &mut |index, details, _| emit(index, details),
+            cancelled,
+        )
+    }
+
+    fn inspect_selected(
+        &self,
+        indices: &[usize],
+        emit: &mut dyn FnMut(usize, Value, Retry) -> Result<(), String>,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(), String> {
+        if indices.is_empty() {
             return Ok(());
         }
         if let Err(error) = check_inspection(cancelled) {
@@ -48,15 +62,25 @@ impl HomeInspection for Inspection {
             {
                 return Err(format!("Could not retire the agy version probe: {cleanup}"));
             }
-            for index in 0..self.0.len() {
+            for &index in indices {
                 if cancelled() {
                     break;
                 }
-                emit(index, failure(&error.to_string()))?;
+                emit(index, failure(&error.to_string()), Retry::Never)?;
             }
             return Ok(());
         }
-        try_for_each_home_parallel(&self.0, cancelled, |home, stop| inspect(&home, stop), emit)
+        try_for_each_home_parallel(
+            indices,
+            cancelled,
+            |index, stop| {
+                inspect(
+                    self.0.get(index).ok_or("Unknown Antigravity home index")?,
+                    stop,
+                )
+            },
+            |pos, (details, retry)| emit(indices[pos], details, retry),
+        )
     }
 }
 
@@ -64,9 +88,9 @@ fn failure(error: &str) -> Value {
     json!({"status":"unknown", "account":null, "rate_limits":[], "inspection_error":error, "usage_error":null})
 }
 
-fn inspect(home: &Home, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Value, String> {
+fn inspect(home: &Home, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<(Value, Retry), String> {
     if let Err(error) = home.validate() {
-        return Ok(failure(&error.to_string()));
+        return Ok((failure(&error.to_string()), Retry::Never));
     }
     let mut command = super::owned_probe(home.command());
     command.args(["usage", "--json"]).stderr(Stdio::piped());
@@ -83,23 +107,32 @@ fn inspect(home: &Home, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Value, 
     // identity before publishing quota to the picker or automatic selection.
     Ok(match home.validate() {
         Ok(_) => details,
-        Err(error) => failure(&error.to_string()),
+        Err(error) => (failure(&error.to_string()), Retry::Never),
     })
 }
 
 fn inspection_result(
     result: Result<OwnedProcessTreeOutput, OwnedProcessTreeError>,
-) -> Result<Value, String> {
+) -> Result<(Value, Retry), String> {
     let output = match result {
         Ok(output) => output,
         Err(error @ OwnedProcessTreeError::Cleanup(_)) => return Err(error.to_string()),
         Err(error) => {
-            return Ok(failure(&format!(
-                "Could not inspect Antigravity quota: {error}"
-            )));
+            let retry = if matches!(error, OwnedProcessTreeError::TimedOut) {
+                Retry::Transient
+            } else {
+                Retry::Never
+            };
+            return Ok((
+                failure(&format!("Could not inspect Antigravity quota: {error}")),
+                retry,
+            ));
         }
     };
-    Ok(read_usage(output).unwrap_or_else(|error| failure(&error)))
+    Ok((
+        read_usage(output).unwrap_or_else(|error| failure(&error)),
+        Retry::Never,
+    ))
 }
 
 fn read_usage(output: OwnedProcessTreeOutput) -> Result<Value, String> {
@@ -287,7 +320,8 @@ mod tests {
         assert!(Inspection(Vec::new()).error_blocks_handoff());
         assert!(inspection_result(Err(cleanup)).is_err());
         let update = inspection_result(Err(OwnedProcessTreeError::TimedOut)).unwrap();
-        assert!(update["inspection_error"].is_string());
+        assert!(update.0["inspection_error"].is_string());
+        assert_eq!(update.1, Retry::Transient);
     }
 
     fn payload(rows: Value) -> Value {

@@ -298,6 +298,10 @@ exit 37
     );
     assert_eq!(value["selection"]["selected_index"], 1);
     assert_eq!(
+        value["selection"]["candidates"][1]["assessment"]["weekly"]["remaining_percent"],
+        100.0
+    );
+    assert_eq!(
         value["selection"]["candidates"][0]["assessment"]["reason"],
         "exhausted"
     );
@@ -313,7 +317,9 @@ exit 37
             root.canonicalize().unwrap().display()
         )
     );
-    assert!(output.stderr.is_empty());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("jig agy | launch --auto"), "{stderr}");
+    assert!(stderr.contains("preparing launch"), "{stderr}");
 }
 
 #[test]

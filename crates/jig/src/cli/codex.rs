@@ -29,8 +29,8 @@ Click a home to select it, double-click to launch it, and scroll with the wheel.
 A bare name such as work resolves as ~/.codex-work; use ./work to select a relative directory.
 The aliases codex and default both select ~/.codex.
 Arguments after -- are forwarded to Codex without shell parsing.
-Use --auto for prompt-free selection by remaining subscription headroom across
-all reported quota windows. Inspection has a 10-second cooperative deadline.
+Use --auto to balance weekly and five-hour quota across recent launches.
+All reported windows must have quota left. Inspection has a 10-second cooperative deadline.
 Unknown or exhausted usage is ineligible. If no home is eligible, launch fails.
 --auto --dry-run --json explains the selection (and still inspects usage).
 Use automatic selection for new sessions; resume and account setup need a fixed home.
@@ -89,7 +89,7 @@ pub(crate) struct CodexLaunchOpts {
         help = "Codex home name or path; omit to choose interactively"
     )]
     pub(crate) home: Option<PathBuf>,
-    /// Select the home with most remaining subscription headroom without prompts.
+    /// Balance weekly and five-hour quota per hour across recent launches.
     #[arg(long = "auto", conflicts_with = "home")]
     pub(crate) auto_select: bool,
     #[arg(

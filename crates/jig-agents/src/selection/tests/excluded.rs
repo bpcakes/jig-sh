@@ -5,13 +5,13 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use anyhow::Result;
 use serde_json::{Value, json};
 
-use super::{ExampleHome, select, usage};
+use super::{select, usage};
 use crate::agent_provider::{
     AgentProvider, Choice, Discovery, HomeInspection, InspectionMode, Metadata, PreparedLaunch,
 };
 
 struct ExclusionProvider {
-    excluded: [bool; 2],
+    excluded: Vec<bool>,
     samples: Vec<(usize, Value)>,
     exclude_native_after_revalidate: bool,
     inspect_calls: AtomicUsize,
@@ -45,7 +45,7 @@ impl HomeInspection for SharedInspection {
 }
 
 impl AgentProvider for ExclusionProvider {
-    type Home = ExampleHome;
+    type Home = usize;
     const METADATA: Metadata = Metadata {
         command: "example",
         homes_command: "example homes",
@@ -65,11 +65,9 @@ impl AgentProvider for ExclusionProvider {
         assert_eq!(mode, InspectionMode::Headless);
         self.inspect_calls.fetch_add(1, Ordering::Relaxed);
         Ok(Discovery {
-            choices: [ExampleHome::Native, ExampleHome::Explicit]
-                .into_iter()
-                .enumerate()
-                .map(|(index, selection)| Choice {
-                    selection,
+            choices: (0..self.excluded.len())
+                .map(|index| Choice {
+                    selection: index,
                     path: format!("/tmp/ExampleHome-{index}").into(),
                     name: format!("example-{index}"),
                     current: index == 0,
@@ -86,19 +84,16 @@ impl AgentProvider for ExclusionProvider {
     }
 
     fn revalidate(&self, home: &Self::Home) -> Result<Self::Home> {
-        Ok(match home {
-            ExampleHome::Native => {
-                self.revalidated_native.store(true, Ordering::Relaxed);
-                ExampleHome::Native
-            }
-            ExampleHome::Explicit => ExampleHome::Explicit,
-        })
+        if *home == 0 {
+            self.revalidated_native.store(true, Ordering::Relaxed);
+        }
+        Ok(*home)
     }
 
     fn is_auto_excluded(&self, home: &Self::Home) -> bool {
         self.rechecked.store(true, Ordering::Relaxed);
         self.exclude_native_after_revalidate
-            && *home == ExampleHome::Native
+            && *home == 0
             && self.revalidated_native.load(Ordering::Relaxed)
     }
 
@@ -123,7 +118,7 @@ fn excluded_candidate_with_higher_headroom_is_never_selected() {
     // Emit a sample for the excluded candidate too: catches dropping the
     // emit/assessment exclusion guards in selection.rs.
     let provider = ExclusionProvider {
-        excluded: [true, false],
+        excluded: vec![true, false],
         samples: vec![(0, reserved_usage), (1, usage(60.0, 50.0))],
         exclude_native_after_revalidate: false,
         inspect_calls: AtomicUsize::new(0),
@@ -132,7 +127,7 @@ fn excluded_candidate_with_higher_headroom_is_never_selected() {
         rechecked: AtomicBool::new(false),
     };
     let selected = select(&provider, &|| false).unwrap();
-    assert_eq!(selected.home, Some(ExampleHome::Explicit));
+    assert_eq!(selected.home, Some(1));
     assert_eq!(selected.report["reason"], "selected");
     assert_eq!(selected.report["selected_index"], 1);
     assert_eq!(selected.report["partial"], false);
@@ -155,7 +150,7 @@ fn excluded_candidate_with_higher_headroom_is_never_selected() {
 fn all_excluded_candidates_skip_inspection_and_report_no_eligible_home() {
     // fail_if_inspected catches removing the all-excluded short-circuit before inspection.
     let provider = ExclusionProvider {
-        excluded: [true, true],
+        excluded: vec![true, true],
         samples: vec![],
         exclude_native_after_revalidate: false,
         inspect_calls: AtomicUsize::new(0),
@@ -181,7 +176,7 @@ fn all_excluded_candidates_skip_inspection_and_report_no_eligible_home() {
 #[test]
 fn excluded_only_otherwise_eligible_home_returns_no_eligible_home() {
     let provider = ExclusionProvider {
-        excluded: [true, false],
+        excluded: vec![true, false],
         samples: vec![(0, usage(5.0, 5.0)), (1, usage(100.0, 20.0))],
         exclude_native_after_revalidate: false,
         inspect_calls: AtomicUsize::new(0),
@@ -211,7 +206,7 @@ fn winner_excluded_during_revalidation_falls_back_to_next_eligible_candidate() {
     let mut native_usage = usage(10.0, 10.0);
     native_usage["banked_resets"] = json!(7);
     let provider = ExclusionProvider {
-        excluded: [false, false],
+        excluded: vec![false, false],
         samples: vec![(0, native_usage), (1, usage(50.0, 50.0))],
         exclude_native_after_revalidate: true,
         inspect_calls: AtomicUsize::new(0),
@@ -220,7 +215,7 @@ fn winner_excluded_during_revalidation_falls_back_to_next_eligible_candidate() {
         rechecked: AtomicBool::new(false),
     };
     let selected = select(&provider, &|| false).unwrap();
-    assert_eq!(selected.home, Some(ExampleHome::Explicit));
+    assert_eq!(selected.home, Some(1));
     assert_eq!(selected.report["reason"], "selected");
     assert_eq!(selected.report["selected_index"], 1);
     assert_eq!(selected.report["partial"], false);
@@ -243,7 +238,7 @@ fn only_eligible_winner_excluded_during_revalidation_returns_no_eligible_home() 
     let mut native_usage = usage(10.0, 10.0);
     native_usage["banked_resets"] = json!(4);
     let provider = ExclusionProvider {
-        excluded: [false, false],
+        excluded: vec![false, false],
         samples: vec![(0, native_usage), (1, usage(100.0, 50.0))],
         exclude_native_after_revalidate: true,
         inspect_calls: AtomicUsize::new(0),
@@ -267,4 +262,28 @@ fn only_eligible_winner_excluded_during_revalidation_returns_no_eligible_home() 
         selected.report["candidates"][1]["assessment"]["reason"],
         "exhausted"
     );
+}
+
+#[test]
+fn excluding_unknown_tier_restores_inference_for_remaining_homes() {
+    let mut small = usage(10.0, 40.0);
+    small["rate_limits"][0]["capacity_tier"] = json!("default_claude_max_5x");
+    let mut large = usage(10.0, 80.0);
+    large["rate_limits"][0]["capacity_tier"] = json!("default_claude_max_20x");
+    let provider = ExclusionProvider {
+        excluded: vec![false; 3],
+        samples: vec![(0, usage(10.0, 10.0)), (1, small), (2, large)],
+        exclude_native_after_revalidate: true,
+        inspect_calls: AtomicUsize::new(0),
+        fail_if_inspected: false,
+        revalidated_native: AtomicBool::new(false),
+        rechecked: AtomicBool::new(false),
+    };
+    let selected = select(&provider, &|| false).unwrap();
+    assert_eq!(selected.home, Some(2));
+    let candidates = &selected.report["candidates"];
+    assert_eq!(candidates[0]["assessment"]["reason"], "excluded");
+    assert!(candidates[0]["score"].is_null());
+    assert_eq!(candidates[1]["capacity_weight"], 5.0);
+    assert_eq!(candidates[2]["capacity_weight"], 20.0);
 }

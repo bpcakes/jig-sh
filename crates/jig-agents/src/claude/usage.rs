@@ -2,7 +2,7 @@ use anyhow::Result;
 use serde_json::{Value, json};
 
 use super::{Home, Homes};
-use crate::agent_provider::{InspectionMode, inspection_is_partial};
+use crate::agent_provider::{InspectionMode, Retry, inspection_is_partial};
 
 mod account;
 mod credentials;
@@ -11,7 +11,7 @@ mod http;
 mod keychain;
 mod normalize;
 #[cfg(test)]
-pub(crate) use normalize::limits as normalize_limits;
+pub(crate) use normalize::selection_limits as normalize_limits;
 #[cfg(test)]
 mod tests;
 
@@ -23,6 +23,14 @@ pub struct Inspection {
     homes: Vec<(usize, Home)>,
     mode: InspectionMode,
     skip_excluded: bool,
+}
+
+fn usage_client() -> Result<(tokio::runtime::Runtime, reqwest::Client), String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| "Could not initialize Claude usage inspection")?;
+    Ok((runtime, http::client()?))
 }
 
 impl Inspection {
@@ -51,7 +59,22 @@ impl Inspection {
         emit: &mut dyn FnMut(usize, Value) -> Result<(), String>,
         cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<(), String> {
+        self.inspect_selected(
+            None,
+            &mut |index, details, _| emit(index, details),
+            cancelled,
+        )
+    }
+
+    pub(super) fn inspect_selected(
+        &self,
+        indices: Option<&[usize]>,
+        emit: &mut dyn FnMut(usize, Value, Retry) -> Result<(), String>,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(), String> {
         self.inspect_with(
+            indices,
+            usage_client,
             http::USAGE_URL,
             |home, mode, cancelled| credentials::load(home, mode, cancelled),
             emit,
@@ -62,16 +85,19 @@ impl Inspection {
     #[cfg(test)]
     pub(super) fn inspect_with_file_credentials(
         &self,
+        indices: Option<&[usize]>,
         usage_url: &str,
         mut on_load: impl FnMut(&Home),
-        emit: &mut dyn FnMut(usize, Value) -> Result<(), String>,
+        emit: &mut dyn FnMut(usize, Value, Retry) -> Result<(), String>,
         cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<(), String> {
         self.inspect_with(
+            indices,
+            usage_client,
             usage_url,
             |home, _, _| {
                 on_load(home);
-                credentials::read_file(home)
+                credentials::read_file(home).map_err(credentials::LoadError::Unavailable)
             },
             emit,
             cancelled,
@@ -80,9 +106,11 @@ impl Inspection {
 
     fn inspect_with<L>(
         &self,
+        indices: Option<&[usize]>,
+        setup: impl FnOnce() -> Result<(tokio::runtime::Runtime, reqwest::Client), String>,
         usage_url: &str,
         mut load_credential: L,
-        emit: &mut dyn FnMut(usize, Value) -> Result<(), String>,
+        emit: &mut dyn FnMut(usize, Value, Retry) -> Result<(), String>,
         cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<(), String>
     where
@@ -90,23 +118,32 @@ impl Inspection {
             &Home,
             InspectionMode,
             &(dyn Fn() -> bool + Sync),
-        ) -> Result<credentials::Credential, String>,
+        ) -> Result<credentials::Credential, credentials::LoadError>,
     {
         if self.homes.is_empty() {
             return Ok(());
         }
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|_| "Could not initialize Claude usage inspection")?;
-        let client = http::client()?;
+        let client = setup();
         for (index, home) in &self.homes {
             if cancelled() {
                 break;
             }
+            if indices.is_some_and(|indices| !indices.contains(index)) {
+                continue;
+            }
             if self.skip_excluded && super::inspect_auto_exclude(&home.path).0 {
                 continue;
             }
+            // Setup failure makes usage unavailable across all requested homes.
+            // Keep picker handoff available and skip credential reads entirely.
+            let (runtime, client) = match &client {
+                Ok(pair) => pair,
+                Err(error) => {
+                    emit(*index, unavailable(error), Retry::Never)?;
+                    continue;
+                }
+            };
+            let mut retry = Retry::Never;
             let details = match load_credential(home, self.mode, cancelled) {
                 Ok(credential) => {
                     let usage = if let Some(error) =
@@ -116,26 +153,42 @@ impl Inspection {
                     } else {
                         runtime
                             .block_on(http::fetch(
-                                &client,
+                                client,
                                 &credential.access_token,
                                 usage_url,
                                 cancelled,
                             ))
-                            .and_then(|value| normalize::limits(&value))
+                            .map_err(|error| {
+                                retry = error.retry;
+                                error.message
+                            })
+                            .and_then(|value| {
+                                if self.skip_excluded {
+                                    normalize::selection_limits(&value)
+                                } else {
+                                    normalize::limits(&value)
+                                }
+                            })
                     };
                     inspected(&credential, account::email(home), usage)
                 }
-                Err(error) => {
-                    json!({"account":null,"status":"unknown","rate_limits":[],"inspection_error":error,"usage_error":null})
+                #[cfg(target_os = "macos")]
+                Err(credentials::LoadError::Cleanup) => {
+                    return Err(keychain::ReadError::Cleanup.message());
                 }
+                Err(credentials::LoadError::Unavailable(error)) => unavailable(&error),
             };
             if cancelled() {
                 break;
             }
-            emit(*index, details)?;
+            emit(*index, details, retry)?;
         }
         Ok(())
     }
+}
+
+fn unavailable(error: &str) -> Value {
+    json!({"account":null,"status":"unknown","rate_limits":[],"inspection_error":error,"usage_error":null})
 }
 
 fn inspected(

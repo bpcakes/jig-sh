@@ -2,7 +2,8 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use super::*;
-use crate::agent_provider::{Choice, HomeInspection, Metadata, PreparedLaunch};
+use crate::agent_provider::{Choice, Discovery, HomeInspection, Metadata, PreparedLaunch};
+use serde_json::json;
 
 mod banked_resets;
 mod claude_usage;
@@ -126,8 +127,9 @@ fn chooses_the_best_limiting_window_and_preserves_same_path_modes() {
 
 #[test]
 fn ties_use_discovery_order_instead_of_inspection_completion_order() {
+    let sample = usage(20.0, 20.0);
     let provider = ExampleProvider {
-        samples: vec![(1, usage(20.0, 20.0)), (0, usage(20.0, 20.0))],
+        samples: vec![(1, sample.clone()), (0, sample)],
         wait_for_cancel: false,
     };
     assert_eq!(
@@ -144,7 +146,6 @@ fn unknown_exhausted_or_invalid_usage_never_becomes_free_capacity() {
         ("used_percent", json!(-1), Reason::InvalidUsage),
         ("used_percent", json!(100), Reason::Exhausted),
         ("used_percent", json!(105), Reason::Exhausted),
-        ("resets_at", json!(now), Reason::StaleUsage),
         ("resets_at", json!("invalid"), Reason::InvalidUsage),
         ("resets_at", json!(now + 700000), Reason::InvalidUsage),
         ("duration_minutes", json!(0), Reason::InvalidUsage),

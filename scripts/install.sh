@@ -44,7 +44,13 @@ def download(url, destination, limit):
 
 
 def host_target():
-    system, machine = platform.system(), platform.machine()
+    system = platform.system()
+    if system == "Darwin":
+        version = tuple(map(int, platform.mac_ver()[0].split(".")))
+        if version < (13,):
+            raise ValueError("prebuilt Jig requires macOS 13 or newer; install jig-sh with Cargo")
+        return "aarch64-apple-darwin"
+    machine = platform.machine()
     arch = {"x86_64": "x86_64", "amd64": "x86_64", "arm64": "aarch64", "aarch64": "aarch64"}.get(machine)
     if not arch:
         raise ValueError(f"no prebuilt Jig for {system}/{machine}; install jig-sh with Cargo")
@@ -57,11 +63,6 @@ def host_target():
         if version < (2, 35):
             raise ValueError("prebuilt Linux Jig requires glibc 2.35 or newer; install jig-sh with Cargo")
         return arch + "-unknown-linux-gnu"
-    if system == "Darwin":
-        version = tuple(map(int, platform.mac_ver()[0].split(".")))
-        if version < (13,):
-            raise ValueError("prebuilt Jig requires macOS 13 or newer; install jig-sh with Cargo")
-        return arch + "-apple-darwin"
     raise ValueError(f"no prebuilt Jig for {system}/{machine}; install jig-sh with Cargo")
 
 

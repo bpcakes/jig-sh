@@ -247,8 +247,15 @@ impl SignalSession {
         self.active.as_ref().map_or(0, |active| active.generation)
     }
 
-    pub(crate) fn finish(mut self) -> std::io::Result<()> {
+    pub(crate) fn finish(self) -> std::io::Result<()> {
+        self.finish_with(|| {})
+    }
+
+    pub(super) fn finish_with(mut self, on_cancel: impl FnOnce()) -> std::io::Result<()> {
         let (signals, restored) = self.retire();
+        if signals.first().is_some() {
+            on_cancel();
+        }
         complete_signal_retirement(signals, restored)
     }
 

@@ -119,6 +119,31 @@ impl SessionProvider for Codex {
 }
 
 impl HomeInspection for super::CodexHomeInspection {
+    fn error_blocks_handoff(&self) -> bool {
+        true
+    }
+
+    fn inspect_selected(
+        &self,
+        indices: &[usize],
+        emit: &mut dyn FnMut(usize, Value, crate::agent_provider::Retry) -> Result<(), String>,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(), String> {
+        crate::parallel::try_for_each_home_parallel(
+            indices,
+            cancelled,
+            |index, stop| {
+                let path = self
+                    .discovered
+                    .paths
+                    .get(index)
+                    .ok_or("Unknown Codex home index")?;
+                super::inspection::inspect_attempt(path.clone(), &self.codex_bin, true, stop)
+            },
+            |position, (details, retry)| emit(indices[position], details, retry),
+        )
+    }
+
     fn inspect(
         &self,
         emit: &mut dyn FnMut(usize, Value) -> Result<(), String>,

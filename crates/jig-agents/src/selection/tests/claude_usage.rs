@@ -28,6 +28,7 @@ fn claude_scoped_usage_with_nullable_resets_is_scored_without_losing_exhaustion(
                 Reason::Exhausted
             }
         );
+        assert_eq!(result.weekly.unwrap().remaining_percent, 100.0 - used);
         let window = result.limiting_window.unwrap();
         assert_eq!(window.resets_at, None);
         if used > 0.0 {
@@ -82,4 +83,67 @@ fn malformed_claude_resets_are_distinct_from_absent_or_expired_resets() {
             expected
         );
     }
+}
+
+#[test]
+fn scoped_quota_fingerprints_ignore_generated_positions_but_keep_multiplicity() {
+    let scoped = |name, used| json!({"kind":"weekly_scoped","percent":used,"scope":{"model":{"display_name":name}}});
+    let a = scoped("ExampleA", 10);
+    let b = scoped("ExampleB", 20);
+    let anonymous = scoped("", 30);
+    let mut named = a.clone();
+    named["scope"]["model"]["id"] = json!("example-model");
+    let key = |rows| {
+        launches::key(
+            "claude",
+            Path::new("ExampleHome"),
+            Some("native"),
+            &details(json!({"limits":rows})),
+            0,
+        )
+    };
+    let original = key(json!([a, b, anonymous, anonymous]));
+    assert_eq!(original, key(json!([anonymous, b, anonymous, a])));
+    assert_ne!(original, key(json!([anonymous, b, a])));
+    assert_ne!(original, key(json!([anonymous, b, anonymous, named])));
+}
+
+#[test]
+fn same_path_claude_modes_use_reported_weight_names_but_separate_unknown_logins() {
+    use crate::claude::{Home, provider::Claude};
+    let path = Path::new("/tmp/ExampleHome/.claude");
+    let weights = serde_json::from_value(json!({"claude":5})).unwrap();
+    let mut usage = details(json!({"seven_day":{"utilization":20}}));
+    let identity = |default_config| {
+        Claude.auto_identity(&Choice {
+            selection: Home {
+                path: path.into(),
+                default_config,
+            },
+            path: path.into(),
+            name: "decorated label".into(),
+            current: false,
+            auto_excluded: false,
+            details: vec![],
+        })
+    };
+    let native = identity(true);
+    let explicit = identity(false);
+    for mode in [&native, &explicit] {
+        assert_eq!(mode.weight_name, "claude");
+        assert!(
+            matches!(ranking::capacity(&usage, "claude", Some(&weights), &mode.weight_name),
+            ranking::Capacity::Configured(weight) if weight.get() == 5)
+        );
+    }
+    let key = |mode: Option<&str>, details: &Value| launches::key("claude", path, mode, details, 0);
+    assert_ne!(
+        key(native.credential_mode, &usage),
+        key(explicit.credential_mode, &usage)
+    );
+    usage["account"]["email"] = json!("person@example.com");
+    assert_eq!(
+        key(native.credential_mode, &usage),
+        key(explicit.credential_mode, &usage)
+    );
 }

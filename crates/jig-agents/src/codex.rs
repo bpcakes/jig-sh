@@ -247,18 +247,22 @@ impl CodexHomeInspection {
     where
         F: FnMut(usize, JsonValue) -> Result<()>,
     {
-        homes_report_from_discovered(
-            true,
-            self.discovered.clone(),
-            &self.current,
-            &self.codex_bin,
-            |home| inspect_home(home, &self.codex_bin, true, cancelled),
-            |_, _, update| match update {
-                Some((index, home)) => emit(index, home.clone()),
-                None => Ok(()),
+        let indices = (0..self.discovered.paths.len()).collect::<Vec<_>>();
+        crate::agent_provider::HomeInspection::inspect_selected(
+            self,
+            &indices,
+            &mut |index, mut details, _| {
+                enrich_inspected_home(
+                    &self.discovered.paths[index],
+                    &self.current,
+                    true,
+                    &mut details,
+                );
+                emit(index, details).map_err(|error| error.to_string())
             },
-        )?;
-        Ok(())
+            cancelled,
+        )
+        .map_err(anyhow::Error::msg)
     }
 }
 

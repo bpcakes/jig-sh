@@ -125,8 +125,12 @@ arguments, invocation directory, child exit status, and signal cleanup behavior.
 
 `jig-agents::selection` owns headless quota assessment and selection, independently
 of the TUI. It discovers with `InspectionMode::Headless`, collects indexed
-inspection updates with a cooperative deadline, scores each candidate's most
-constrained returned window, and revalidates the original provider-owned choice.
+inspection updates with a cooperative deadline, checks every window for
+eligibility, and revalidates the original provider-owned choice. Divide weekly and
+five-hour balances by hours until each reset. Rank by the lowest rate across
+pools adjusted for capacity and recent launches, highest first. Identify weeks by duration
+(10,080 minutes) in either slot. Homes without weekly data rank last by their
+lowest remaining percentage across all windows.
 Providers may mark a discovered choice `auto_excluded` and implement
 `is_auto_excluded` for a post-revalidation recheck; excluded candidates skip
 headless usage inspection, receive `reason: "excluded"`, and never become eligible
@@ -137,8 +141,27 @@ included conservatively; forwarded agent arguments are not parsed for model or
 configuration selection. Claude normalizes `weekly_scoped` rows from `limits[]`
 without requiring a model ID, so Fable allowances survive into assessment.
 
-The CLI's `agent_run/automatic.rs` supplies signal supervision and emits decisions
-only for dry runs. Actual launches use the existing transparent handoff. The
+The CLI's `agent_run/automatic.rs` supplies signal supervision and renders
+inspection progress on stderr for real launches and human previews. Only dry
+runs emit the selection report. Actual launches use the existing transparent handoff. The
 selection report is diagnostic data; its paths, names, and indices must never be
-resolved into a second launch identity. No cache or persistent selection state is
-written, and there is no retry after the child starts.
+resolved into a second launch identity.
+
+The selector discovers once. `selection/inspection.rs` keeps the original
+indices across attempts. Providers that support retries implement
+`HomeInspection::inspect_selected` and restrict probes to the requested indices.
+Emit `Retry::Transient` only for known temporary failures. When a retry repeats
+several requests, a permanent failure on any of them vetoes the retry. Claude
+reports usage client setup failures per home so interactive selection remains
+available. Unsafe Keychain probe cleanup aborts inspection. The default inspector
+runs once. If no eligible home exists, only transient failures are retried.
+`selection/ranking.rs` computes scores and tie-breakers. The launcher and
+`selection/report.rs` consume the same ranked candidates.
+`selection/launches.rs` locks only after inspection, atomically records short-lived
+reservations and rolls them back if preparation, an executable check or handoff
+fails. If rollback also fails, the CLI reports both errors. The pending entry
+can affect selection until its five-minute expiry. One signal supervisor covers
+automatic selection, progress delivery, preparation and executable checks.
+Cancellation releases the reservation before signal redelivery. Dry runs only
+read state.
+No usage response is cached and no launched session is retried.

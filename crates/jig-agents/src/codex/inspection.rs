@@ -3,7 +3,11 @@ use std::path::PathBuf;
 
 use serde_json::{Map as JsonMap, Value as JsonValue, json};
 
-use super::app_server::{AppServerAccountResponse, app_server_account};
+use super::app_server::{
+    APP_SERVER_TIMEOUT, AppServerAccountResponse, app_server_account, app_server_error,
+};
+use crate::agent_provider::Retry;
+use jig_owned_process::{OwnedProcessTreeError, interaction::OwnedProcessTreeInteractionError};
 
 pub(super) fn inspect_home(
     home: PathBuf,
@@ -11,13 +15,47 @@ pub(super) fn inspect_home(
     include_usage: bool,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> JsonValue {
+    // Only the standalone homes report renders cleanup failures as rows.
+    inspect_attempt(home, codex_bin, include_usage, cancelled)
+        .map(|(details, _)| details)
+        .unwrap_or_else(inspection_failure)
+}
+
+pub(super) fn inspect_attempt(
+    home: PathBuf,
+    codex_bin: &OsStr,
+    include_usage: bool,
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<(JsonValue, Retry), String> {
     if cancelled() {
-        return inspection_failure("Codex app-server inspection was cancelled");
+        return Ok((
+            inspection_failure("Codex app-server inspection was cancelled"),
+            Retry::Never,
+        ));
     }
-    match app_server_account(&home, codex_bin, include_usage, cancelled) {
-        Ok(response) => inspected_home_json(response, include_usage),
-        Err(error) => inspection_failure(error),
-    }
+    let (result, retry) = app_server_account(&home, codex_bin, include_usage, cancelled);
+    finish_attempt(result, retry, include_usage)
+}
+
+fn finish_attempt(
+    result: Result<AppServerAccountResponse, OwnedProcessTreeInteractionError>,
+    retry: Retry,
+    include_usage: bool,
+) -> Result<(JsonValue, Retry), String> {
+    // Cleanup completes after the protocol determines retryability. An unsafe
+    // retirement invalidates the entire inspection, including other winners.
+    let details = match result {
+        Ok(response) => match normalize_account(&response.account) {
+            Ok(account) => render_home(response, include_usage, account),
+            Err(error) => return Ok((inspection_failure(error), Retry::Never)),
+        },
+        Err(
+            error @ (OwnedProcessTreeInteractionError::InteractionAndCleanup(_)
+            | OwnedProcessTreeInteractionError::Process(OwnedProcessTreeError::Cleanup(_))),
+        ) => return Err(app_server_error(&error, APP_SERVER_TIMEOUT)),
+        Err(error) => inspection_failure(app_server_error(&error, APP_SERVER_TIMEOUT)),
+    };
+    Ok((details, retry))
 }
 
 pub(super) fn inspection_failure(error: impl Into<String>) -> JsonValue {
@@ -32,14 +70,21 @@ pub(super) fn inspection_failure(error: impl Into<String>) -> JsonValue {
     })
 }
 
+#[cfg(test)]
 pub(super) fn inspected_home_json(
     response: AppServerAccountResponse,
     include_usage: bool,
 ) -> JsonValue {
-    let account = match normalize_account(&response.account) {
-        Ok(account) => account,
-        Err(error) => return inspection_failure(error),
-    };
+    finish_attempt(Ok(response), Retry::Never, include_usage)
+        .unwrap()
+        .0
+}
+
+fn render_home(
+    response: AppServerAccountResponse,
+    include_usage: bool,
+    account: JsonValue,
+) -> JsonValue {
     let banked_resets = if include_usage && !account.is_null() {
         response
             .rate_limits
@@ -186,6 +231,42 @@ pub(super) fn normalized_window(window: Option<&JsonValue>) -> JsonValue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_cleanup_overrides_a_transient_protocol_result() {
+        for failure in [
+            OwnedProcessTreeInteractionError::InteractionAndCleanup(
+                "example protocol timeout".into(),
+            ),
+            OwnedProcessTreeInteractionError::Process(OwnedProcessTreeError::Cleanup(
+                std::io::Error::other("example cleanup"),
+            )),
+        ] {
+            let error = finish_attempt(Err(failure), Retry::Transient, true).unwrap_err();
+            assert!(error.contains("cleaned up safely"), "{error}");
+        }
+        let (_, retry) = finish_attempt(
+            Err(OwnedProcessTreeInteractionError::Interaction(
+                "timeout".into(),
+            )),
+            Retry::Transient,
+            true,
+        )
+        .unwrap();
+        assert_eq!(retry, Retry::Transient);
+    }
+
+    #[test]
+    fn malformed_account_overrides_transient_usage_failure() {
+        let response = AppServerAccountResponse {
+            account: json!({"account": 42}),
+            rate_limits: None,
+            usage_error: Some("temporarily unavailable".into()),
+        };
+        let (details, retry) = finish_attempt(Ok(response), Retry::Transient, true).unwrap();
+        assert!(details["inspection_error"].is_string());
+        assert_eq!(retry, Retry::Never);
+    }
 
     fn inspect_resets(usage: JsonValue, include_usage: bool, logged_in: bool) -> JsonValue {
         inspected_home_json(

@@ -239,9 +239,9 @@ with a clean working tree except for the existing explicit run-journal allowance
 A failed recheck removes prior evidence. Standalone release commands without this
 override still perform full validation.
 
-The Release binaries workflow builds native archives on Linux and macOS for both
-x86-64 and ARM64. Changes to binary distribution tooling also build the x86-64
-Linux archive on pull requests; releases and manual runs build all four.
+The Release binaries workflow builds native archives on Linux (x86-64 and ARM64)
+and macOS (ARM64). Changes to binary distribution tooling also build the x86-64
+Linux archive on pull requests; releases and manual runs build all three.
 Repository policy and each release target run
 `scripts/check-vault-production-features.py` to reject `jig-vault/test-utils`
 in the production Cargo dependency graph. The guard excludes dev-dependencies;

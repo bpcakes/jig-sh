@@ -161,7 +161,6 @@ class StandaloneHostTests(unittest.TestCase):
             ("Linux", "x86_64", "x86_64-unknown-linux-gnu"),
             ("Linux", "aarch64", "aarch64-unknown-linux-gnu"),
             ("Darwin", "arm64", "aarch64-apple-darwin"),
-            ("Darwin", "x86_64", "x86_64-apple-darwin"),
             ("Linux", "riscv64", None), ("FreeBSD", "x86_64", None),
         ]:
             with self.subTest(system=system, arch=arch), patch.object(installer.platform, "system", return_value=system), patch.object(installer.platform, "machine", return_value=arch), patch.object(installer.platform, "mac_ver", return_value=("13.0", (), "")), patch.object(installer.os, "confstr", return_value="glibc 2.35"):
@@ -170,6 +169,16 @@ class StandaloneHostTests(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         installer.host_target()
+
+    def test_macos_selects_arm64_without_architecture_probes(self):
+        installer = installer_module()
+        with patch.object(installer.platform, "system", return_value="Darwin"), \
+                patch.object(installer.platform, "mac_ver", return_value=("13.0", (), "")), \
+                patch.object(installer.platform, "machine") as machine, \
+                patch.object(installer.subprocess, "run") as probe:
+            self.assertEqual(installer.host_target(), "aarch64-apple-darwin")
+            machine.assert_not_called()
+            probe.assert_not_called()
 
     def test_old_or_non_glibc_linux_is_rejected(self):
         installer = installer_module()

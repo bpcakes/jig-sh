@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Claude, Codex, and agy now balance `launch --auto` across accounts using
+  weekly and five-hour quota per hour, plan weights and recent launches.
+  Ties favor accounts without a five-hour limit.
+  Only transient failures can retry twice before handoff. Real automatic
+  launches and human previews report live progress on stderr even when piped.
+
+### Removed
+
+- macOS releases now require Apple Silicon.
+
 ## v0.10.0 - 2026-12-28
 
 ### Added

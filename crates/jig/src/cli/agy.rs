@@ -24,7 +24,7 @@ pub(crate) enum AgyCommand {
         /// Profile name or path. Omit for the interactive picker.
         #[arg(value_name = "HOME")]
         home: Option<PathBuf>,
-        /// Choose by remaining quota across all reported model pools.
+        /// Balance weekly and five-hour quota per hour across recent launches.
         #[arg(long = "auto", conflicts_with = "home")]
         auto_select: bool,
         /// Preview the prepared command. Combine with --json for structured output.

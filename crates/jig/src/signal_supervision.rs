@@ -15,8 +15,16 @@ pub(crate) fn supervise<T>(
     {
         let session = SignalSession::start().map_err(|_| anyhow::anyhow!(start_message))?;
         let cancellation = session.cancellation();
-        let outcome = operation(Box::new(move || cancellation.cancelled()));
-        finish(outcome, session.finish(), retirement_message)
+        let mut outcome = operation(Box::new(move || cancellation.cancelled()));
+        // Redelivery may terminate the process without running destructors.
+        // Release any successful result (including a pending launch reservation)
+        // after the last signal is recorded and before redelivery.
+        let retirement = session.finish_with(|| {
+            if outcome.is_ok() {
+                outcome = Err(anyhow::anyhow!("Operation cancelled"));
+            }
+        });
+        finish(outcome, retirement, retirement_message)
     }
     #[cfg(any(not(unix), test))]
     {

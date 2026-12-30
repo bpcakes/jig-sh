@@ -35,6 +35,7 @@ pub(super) enum ReadError {
     OutputTooLarge,
     FailedExit(std::process::ExitStatus),
     Unreadable,
+    Cleanup,
     Cancelled,
     Service(String),
 }
@@ -50,6 +51,7 @@ impl ReadError {
             Self::EmptyOutput => "/usr/bin/security returned empty Claude Keychain credentials".into(),
             Self::OutputTooLarge => "Claude Keychain credentials exceeded the inspection size limit".into(),
             Self::FailedExit(status) => format!("Claude Keychain credentials could not be read through /usr/bin/security ({status})"),
+            Self::Cleanup => "Claude Keychain probe could not be cleaned up safely".into(),
             Self::Unreadable => "Claude Keychain credentials could not be read through /usr/bin/security".into(),
             Self::Cancelled => super::CANCELLED.into(),
             Self::Service(message) => message.clone(),

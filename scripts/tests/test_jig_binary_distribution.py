@@ -163,7 +163,8 @@ print(status, end="")
     def test_target_selection_matches_release_asset_names(self):
         for system, arch, target in [("Linux", "aarch64", "aarch64-unknown-linux-gnu"),
                                      ("Darwin", "arm64", "aarch64-apple-darwin"),
-                                     ("Darwin", "x86_64", "x86_64-apple-darwin")]:
+                                     ("Darwin", "x86_64", "aarch64-apple-darwin"),
+                                     ("Linux", "x86_64", "x86_64-unknown-linux-gnu")]:
             PACKAGE.package(self.binaries / "0.5.0", "0.5.0", target, self.downloads)
             self.assert_ok(self.installer("--refresh", env=dict(self.env, EXAMPLE_OS=system, EXAMPLE_ARCH=arch)))
             self.assertIn(target, self.downloaded()[-1])
@@ -213,7 +214,7 @@ class PublicationTests(unittest.TestCase):
     def test_uploads_complete_matrix_only(self):
         self.publisher.publish("0.5.0", self.root)
         self.assertEqual(set(self.uploads), set(self.assets))
-        self.assertEqual(len(self.uploads), 8)
+        self.assertEqual(len(self.uploads), 6)
 
     def test_missing_or_corrupted_build_prevents_any_upload(self):
         archive = next(name for name in self.assets if name.endswith(".tar.gz"))

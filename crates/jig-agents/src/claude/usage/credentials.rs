@@ -63,11 +63,17 @@ impl Credential {
     }
 }
 
+pub(super) enum LoadError {
+    Unavailable(String),
+    #[cfg(target_os = "macos")]
+    Cleanup,
+}
+
 pub(super) fn load(
     home: &Home,
     mode: InspectionMode,
     cancelled: &(dyn Fn() -> bool + Sync),
-) -> Result<Credential, String> {
+) -> Result<Credential, LoadError> {
     // These selectors can change credential authority independently of HOME. Do not
     // present an unrelated stored subscription as the account a launch would use.
     for key in [
@@ -81,9 +87,9 @@ pub(super) fn load(
         "CLAUDE_CODE_USE_FOUNDRY",
     ] {
         if std::env::var_os(key).is_some_and(|value| !value.is_empty()) {
-            return Err(format!(
+            return Err(LoadError::Unavailable(format!(
                 "Per-home subscription usage unavailable while {key} is set"
-            ));
+            )));
         }
     }
     // Explicit launch paths are canonicalized before CLAUDE_CONFIG_DIR is set.
@@ -92,16 +98,24 @@ pub(super) fn load(
         default_config: home.default_config,
     };
     #[cfg(target_os = "macos")]
-    return prefer_keychain(
-        super::keychain::read(&home, mode, cancelled),
-        cancelled,
-        chrono::Utc::now().timestamp_millis(),
-        || read_file(&home),
-    );
+    {
+        let read = super::keychain::read(&home, mode, cancelled);
+        // Retirement failures take precedence over cancellation and file fallback.
+        if matches!(read, Err(super::keychain::ReadError::Cleanup)) {
+            return Err(LoadError::Cleanup);
+        }
+        prefer_keychain(
+            read,
+            cancelled,
+            chrono::Utc::now().timestamp_millis(),
+            || read_file(&home),
+        )
+        .map_err(LoadError::Unavailable)
+    }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (mode, cancelled);
-        read_file(&home)
+        read_file(&home).map_err(LoadError::Unavailable)
     }
 }
 

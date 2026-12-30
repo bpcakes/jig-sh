@@ -59,11 +59,11 @@ Keep in-progress release notes under `## Unreleased`. `scripts/release.sh prepar
 ### Release binaries
 
 After the main release job succeeds, `Release binaries` builds the exact tag on
-Linux and macOS for x86-64 and ARM64. Linux builds use Ubuntu 22.04 (glibc 2.35);
+Linux (x86-64 and ARM64) and macOS (ARM64). Linux builds use Ubuntu 22.04 (glibc 2.35);
 macOS builds target macOS 13. The full-featured executables are packaged as
 `jig-VERSION-TARGET.tar.gz`, containing only `jig`, with one `.tar.gz.sha256`
 sidecar per archive. Native version/contract/profile checks and a cold installer
-smoke test with no Cargo on PATH run before uploading. All four builds must
+smoke test with no Cargo on PATH run before uploading. All three builds must
 succeed before any assets are attached to the existing GitHub Release.
 
 The binary workflow can also be dispatched for an existing stable `version` to
@@ -88,8 +88,10 @@ its source fallback for compatibility with older release pins.
 Consumers need the updated `scripts/install-jig.sh` and an explicit
 `.jig/runtime-version` pin to a release containing assets. Keep template/source
 selection unchanged for unpinned checkouts. Use `JIG_INSTALL_SOURCE=1` for an
-explicit source build. Installer download or integrity errors fail visibly;
-only an unavailable archive or unsupported host automatically falls back to Cargo.
+explicit source build. Installer download or integrity errors fail visibly.
+macOS supports Apple Silicon only. Both installers always select ARM64 on
+macOS, including under Rosetta. Intel Macs are outside the support matrix
+and have no automatic architecture-based Cargo fallback.
 
 ### Local release steps
 

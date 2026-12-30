@@ -126,9 +126,9 @@ verification succeeds. To choose an exact release or installation directory:
 curl -fsSL https://raw.githubusercontent.com/bpcakes/jig-sh/master/scripts/install.sh | bash -s -- --version 0.7.2 --bin-dir "$HOME/.local/bin"
 ```
 
-Linux binaries need glibc 2.35 or newer; macOS binaries need macOS 13 or newer.
-Both x86-64 and ARM64 are available. You can also download and inspect the script
-first, or unpack a verified archive from
+Linux binaries for x86-64 and ARM64 need glibc 2.35 or newer.
+Mac binaries require Apple Silicon and macOS 13 or newer. You can also
+download and inspect the script first, or unpack a verified archive from
 [GitHub Releases](https://github.com/bpcakes/jig-sh/releases) yourself. Source
 installation remains available for other hosts and needs Rust 1.100 or newer:
 

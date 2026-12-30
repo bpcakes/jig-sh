@@ -322,12 +322,14 @@ fn fetch(url: &str) -> Result<serde_json::Value, String> {
         .enable_all()
         .build()
         .unwrap();
-    runtime.block_on(http::fetch(
-        &http::client().unwrap(),
-        "example-token",
-        url,
-        &|| false,
-    ))
+    runtime
+        .block_on(http::fetch(
+            &http::client().unwrap(),
+            "example-token",
+            url,
+            &|| false,
+        ))
+        .map_err(|failure| failure.message)
 }
 
 #[test]
@@ -402,7 +404,7 @@ fn cancellation_drops_an_inflight_http_request_promptly() {
     // Hyper's connection tasks are released with it even while the server stalls.
     drop(runtime);
     server.join().unwrap();
-    assert!(error.contains("cancelled"));
+    assert!(error.message.contains("cancelled"));
     assert!(start.elapsed() < Duration::from_secs(2));
 }
 
@@ -476,4 +478,55 @@ fn account_config_reads_only_bounded_regular_files() {
         .set_len(8 * 1024 * 1024 + 1)
         .unwrap();
     assert!(account::read_bounded(&config).is_none());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn unsafe_keychain_cleanup_aborts_inspection_without_a_home_update() {
+    use crate::agent_provider::{HomeInspection, InspectionMode};
+    let home = super::Home {
+        path: "/tmp/ExampleHome".into(),
+        default_config: false,
+    };
+    let inspection =
+        super::Inspection::for_auto_selection(vec![(0, home)], InspectionMode::Headless);
+    assert!(inspection.error_blocks_handoff());
+    let error = inspection
+        .inspect_with(
+            None,
+            super::usage_client,
+            http::USAGE_URL,
+            |_, _, _| Err(credentials::LoadError::Cleanup),
+            &mut |_, _, _| panic!("unsafe cleanup must abort inspection"),
+            &|| false,
+        )
+        .unwrap_err();
+    assert!(error.contains("cleaned up safely"));
+}
+
+#[test]
+fn picker_setup_failure_reports_each_home_without_blocking_handoff() {
+    use crate::agent_provider::{InspectionMode, Retry};
+    let homes = ["ExampleA", "ExampleB"].map(|name| super::Home {
+        path: name.into(),
+        default_config: false,
+    });
+    let inspection = super::Inspection::new(homes.into(), InspectionMode::Interactive);
+    let mut updates = Vec::new();
+    inspection
+        .inspect_with(
+            None,
+            || Err("setup failed".into()),
+            http::USAGE_URL,
+            |_, _, _| panic!("unavailable client must skip credentials"),
+            &mut |index, details, retry| {
+                assert_eq!(retry, Retry::Never);
+                assert_eq!(details["inspection_error"], "setup failed");
+                updates.push(index);
+                Ok(())
+            },
+            &|| false,
+        )
+        .unwrap();
+    assert_eq!(updates, [0, 1]);
 }

@@ -49,9 +49,31 @@ pub enum InspectionMode {
     Headless,
 }
 
+/// Only providers can positively identify a short-lived inspection failure.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Retry {
+    Never,
+    Transient,
+}
+
 /// Emits normalized, secret-free reports keyed by original discovery index.
 /// Implementations must observe cancellation and retire their children before returning.
 pub trait HomeInspection: Send + Sync {
+    /// Indices refer to the original discovery. Providers opting into short
+    /// retries must filter work before reading credentials or starting probes.
+    fn inspect_selected(
+        &self,
+        _indices: &[usize],
+        emit: &mut dyn FnMut(usize, Value, Retry) -> Result<(), String>,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(), String> {
+        // Legacy inspectors run once and never schedule a second pass.
+        self.inspect(
+            &mut |index, details| emit(index, details, Retry::Never),
+            cancelled,
+        )
+    }
+
     /// True if an error returned by the worker prevents safe handoff. Providers
     /// with this contract report ordinary unavailable quota in per-home updates.
     fn error_blocks_handoff(&self) -> bool {
@@ -118,6 +140,12 @@ pub struct PreparedLaunch {
 /// handoff. The CLI supervises the probe and never runs it for a preview.
 pub type LaunchCheck = Box<dyn FnOnce(&std::ffi::OsStr, &(dyn Fn() -> bool + Sync)) -> Result<()>>;
 
+/// Configuration and credential identity are independent of picker formatting.
+pub struct AutoIdentity {
+    pub weight_name: String,
+    pub credential_mode: Option<&'static str>,
+}
+
 pub trait AgentProvider {
     type Home;
     const METADATA: Metadata;
@@ -131,6 +159,13 @@ pub trait AgentProvider {
     ) -> Result<Discovery<Self::Home>> {
         self.discover(mode)
     }
+    fn auto_identity(&self, choice: &Choice<Self::Home>) -> AutoIdentity {
+        AutoIdentity {
+            weight_name: choice.name.clone(),
+            credential_mode: None,
+        }
+    }
+
     /// Recheck a choice after the interactive wait, retaining provider-specific modes.
     fn revalidate(&self, home: &Self::Home) -> Result<Self::Home>;
     /// Recheck whether a validated choice is excluded from automatic selection.
